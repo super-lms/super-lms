@@ -1,3 +1,4 @@
+import { loadStudentWorkReports, nextUngradedAssignment } from "../services/studentWorkQueue.js";
 import StudentWorkQueue from "../components/StudentWorkQueue.jsx";
 import FeedbackFiles from "../components/FeedbackFiles.jsx";
 import ClassLateSubmissionApproval from '../components/ClassLateSubmissionApproval';
@@ -257,6 +258,9 @@ export default function AssignmentSpeedGradingPage() {
   const sectionId = Number(assignment?.id) === Number(assignmentId) && assignment?.cohort_id ? String(assignment.cohort_id) : requestedSectionId;
   const [availableCourses, setAvailableCourses] = useState([]);
   const [gradingLoadError, setGradingLoadError] = useState("");
+  const [advancingAssignment, setAdvancingAssignment] = useState(false);
+  const [studentWorkMessage, setStudentWorkMessage] = useState("");
+  const [studentWorkRevision, setStudentWorkRevision] = useState(0);
   const [sectionLoadError, setSectionLoadError] = useState("");
   const gradingSections = speedGradingSections(availableCourses, assignment?.class_id).filter(course => !assignment?.cohort_id || Number(course.id) === Number(assignment.cohort_id));
 
@@ -1281,6 +1285,44 @@ export default function AssignmentSpeedGradingPage() {
     return saveKduScores({ gradeExistingWork: true });
   }
 
+  async function saveAndNextUngradedAssignment() {
+    if (advancingAssignment || savingKduScores || savingFeedback) return;
+    setAdvancingAssignment(true);
+    setStudentWorkMessage("");
+    try {
+      // Keep the current page if either save fails. Never navigate on a partial save.
+      if (!(await saveTeacherFeedback())) return;
+      let overrides = {};
+      if (excusedDraft) overrides = { excused: true };
+      else if (notSubmittedDraft) overrides = { overallScore: 0, pointsEarned: String(pointsEarned).trim() === "" ? 0 : pointsEarned, directPercentage: true };
+      else if (isOneScoreAssignment) {
+        if (overallScore === "" || Number(pointsEarned) < 0 || Number(pointsEarned) > Number(assignment?.points_possible || 100)) {
+          setStudentWorkMessage("Enter a valid score before continuing.");
+          return;
+        }
+        const converted = convertOverallPercentToSixPointScore(overallScore);
+        overrides = { doScore: converted, knowScore: converted, understandScore: converted, overallScore };
+      }
+      if (!(await saveKduScores(overrides))) return;
+      setStudentWorkMessage("Grade saved. Finding the next ungraded assignment…");
+      const reports = await loadStudentWorkReports(authFetch, gradingQueryParams.get("studentWorkCourse"), requestedSectionId);
+      const next = nextUngradedAssignment(reports, requestedStudentId, assignmentId);
+      setStudentWorkRevision(value => value + 1);
+      if (!next) {
+        setStudentWorkMessage("Grade and feedback saved. All submitted assignments for this student have been graded.");
+        return;
+      }
+      const query = new URLSearchParams(location.search);
+      setStudentWorkMessage("");
+      navigate(`/assignments/${next.assignment.id}/grade?${query}`);
+      window.scrollTo({top: 0, behavior: "smooth"});
+    } catch (error) {
+      setStudentWorkMessage(`Your saved work is preserved. ${error.message} Stay here and try again.`);
+    } finally {
+      setAdvancingAssignment(false);
+    }
+  }
+
   async function saveAndBackToAssignments() {
     const feedbackSaved = await saveTeacherFeedback();
 
@@ -1446,18 +1488,26 @@ export default function AssignmentSpeedGradingPage() {
   return (
     <>
     <div className="content-area">
-      {gradingQueryParams.get("studentWorkCourse") && <StudentWorkQueue
+      {gradingQueryParams.get("studentWorkCourse") && <>
+        <div style={{marginBottom: 12}}>
+          <ActionButton onClick={saveAndNextUngradedAssignment} disabled={advancingAssignment || savingKduScores || savingFeedback}>
+            {advancingAssignment ? "Saving and finding next assignment…" : "Save & Next Ungraded Assignment"}
+          </ActionButton>
+          {studentWorkMessage && <p role="status">{studentWorkMessage}</p>}
+        </div>
+        <StudentWorkQueue
+        key={`student-work:${studentWorkRevision}`}
         courseId={gradingQueryParams.get("studentWorkCourse")}
         sectionId={requestedSectionId}
         initialStudentId={requestedStudentId}
         currentAssignmentId={assignmentId}
-      />}
+      /></>}
       <div style={floatingDashboardButtonWrapStyle}>
         <ActionButton
-          onClick={saveAndBackToAssignments}
-          disabled={savingKduScores || savingFeedback}
+          onClick={gradingQueryParams.get("studentWorkCourse") ? saveAndNextUngradedAssignment : saveAndBackToAssignments}
+          disabled={advancingAssignment || savingKduScores || savingFeedback}
         >
-          {savingKduScores || savingFeedback ? "Saving..." : "Save & Back to Assignments"}
+          {advancingAssignment || savingKduScores || savingFeedback ? "Saving..." : gradingQueryParams.get("studentWorkCourse") ? "Save & Next Ungraded Assignment" : "Save & Back to Assignments"}
         </ActionButton>
       </div>
 
