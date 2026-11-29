@@ -136,6 +136,13 @@ export default function AdminLayout() {
           <NavItem to="/admin" style={getNavLinkStyle("/admin")} icon={LayoutDashboard}>
             Dashboard
           </NavItem>
+          <Link
+            to="/dashboard"
+            style={secondaryLinkStyle}
+            onClick={() => setWorkspaceMode("teacher")}
+          >
+            Teacher Workspace
+          </Link>
           <button type="button" onClick={logout} style={logoutButtonStyle} title="Logout">
             <LogOut size={18} />
             <span>Logout</span>
@@ -229,16 +236,6 @@ export default function AdminLayout() {
           <NavItem to="/admin/system" style={getNavLinkStyle("/admin/system")} icon={Settings}>
             System Admin
           </NavItem>
-
-          <div style={sectionDividerStyle} />
-
-          <Link
-            to="/dashboard"
-            style={secondaryLinkStyle}
-            onClick={() => setWorkspaceMode("teacher")}
-          >
-            Teacher Workspace
-          </Link>
 
         </nav>
       </div>
