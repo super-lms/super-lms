@@ -1,3 +1,4 @@
+import StudentWorkQueue from "../components/StudentWorkQueue.jsx";
 import { assignmentProgress } from "../services/assignmentProgress.js";
 import AssignmentCard from "../components/AssignmentCard.jsx";
 import AssignmentSubmissionSetting from "../components/AssignmentSubmissionSetting";
@@ -653,7 +654,7 @@ export default function AssignmentsPage() {
           selectedClassId && visibleClasses.some((classItem) => String(classItem.id) === String(selectedClassId))
 
         if (requestedClassExists && String(selectedClassId) !== String(requestedActiveClassId)) {
-          const validRequestedSection = ["roster", "create", "import", "dingtalk", "current"].includes(String(requestedSection || ""))
+          const validRequestedSection = ["roster", "create", "import", "dingtalk", "current", "student-work"].includes(String(requestedSection || ""))
             ? String(requestedSection)
             : "current"
 
@@ -680,7 +681,7 @@ export default function AssignmentsPage() {
           const firstClassId = requestedClassExists
             ? String(requestedActiveClassId)
             : String(visibleClasses[0].id)
-          const validRequestedSection = ["roster", "create", "import", "dingtalk", "current"].includes(String(requestedSection || ""))
+          const validRequestedSection = ["roster", "create", "import", "dingtalk", "current", "student-work"].includes(String(requestedSection || ""))
             ? String(requestedSection)
             : "current"
 
@@ -741,7 +742,7 @@ export default function AssignmentsPage() {
 
     if (!requestedClassExists) return
 
-    const validRequestedSection = ["roster", "create", "import", "dingtalk", "current"].includes(String(requestedSection || ""))
+    const validRequestedSection = ["roster", "create", "import", "dingtalk", "current", "student-work"].includes(String(requestedSection || ""))
       ? String(requestedSection)
       : "current"
 
@@ -1714,6 +1715,9 @@ export default function AssignmentsPage() {
                 >
                   Import from Emergency Assignment
                 </button>
+                <button type="button" style={teacherSectionButtonStyle("student-work")} onClick={() => openTeacherSection("student-work")} disabled={!selectedClassId}>
+                  Grade One Student
+                </button>
                 <button type="button" style={teacherSectionButtonStyle("current")} onClick={() => openTeacherSection("current")} disabled={!selectedClassId}>
                   Current Assignments
                 </button>
@@ -1769,6 +1773,12 @@ export default function AssignmentsPage() {
                 </div>
               ) : null}
 
+              {selectedClassId && teacherSection === "student-work" && <StudentWorkQueue
+                key={`${selectedClassId}:${isMasterWorkspace}`}
+                courseId={selectedContentClassId}
+                sectionId={isMasterWorkspace ? "all" : String(requestedRosterClassId || selectedClassId)}
+                assignments={teacherAssignments}
+              />}
               {selectedClassId ? (
                 <div
                   style={{

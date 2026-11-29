@@ -1,3 +1,4 @@
+import StudentWorkQueue from "../components/StudentWorkQueue.jsx";
 import FeedbackFiles from "../components/FeedbackFiles.jsx";
 import ClassLateSubmissionApproval from '../components/ClassLateSubmissionApproval';
 import PdfMarkup from "../components/PdfMarkup.jsx";
@@ -367,7 +368,7 @@ export default function AssignmentSpeedGradingPage() {
     const classId = assignment?.class_id || assignment?.course_id || assignment?.classId || "";
     navigate(
       classId
-        ? `/assignments?classId=${classId}${sectionId === "all" ? "&view=master" : sectionId ? `&sectionId=${encodeURIComponent(sectionId)}` : ""}`
+        ? `/assignments?classId=${classId}${sectionId === "all" ? "&view=master" : sectionId ? `&sectionId=${encodeURIComponent(sectionId)}` : ""}${gradingQueryParams.get("studentWorkCourse") ? "&section=student-work" : ""}`
         : "/assignments"
     );
   }
@@ -424,6 +425,9 @@ export default function AssignmentSpeedGradingPage() {
       const data = await res.json();
 
       if (res.ok && Array.isArray(data.rows)) {
+        if (gradingQueryParams.get("studentWorkCourse") && requestedStudentId) {
+          data.rows = data.rows.filter(row => String(row.student_user_id) === requestedStudentId);
+        }
         setAssignment(data.assignment || null);
         setRows(data.rows);
 
@@ -1442,6 +1446,12 @@ export default function AssignmentSpeedGradingPage() {
   return (
     <>
     <div className="content-area">
+      {gradingQueryParams.get("studentWorkCourse") && <StudentWorkQueue
+        courseId={gradingQueryParams.get("studentWorkCourse")}
+        sectionId={requestedSectionId}
+        initialStudentId={requestedStudentId}
+        currentAssignmentId={assignmentId}
+      />}
       <div style={floatingDashboardButtonWrapStyle}>
         <ActionButton
           onClick={saveAndBackToAssignments}
