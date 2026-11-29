@@ -2404,7 +2404,7 @@ export default function AssignmentSpeedGradingPage() {
                           <p>Each criterion contributes its selected level ÷ {teacherRubric?.level_count || 6} × its weight.{assignment?.scoring_method === "teacher_rubric_single_score" ? " The total is saved as one assignment score." : " KDU scores average the mapped criteria using their weights."}</p>
                           <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
                             <ActionButton onClick={() => saveKduScores()} disabled={savingKduScores || !teacherCalculation.complete}>Save Rubric Scores</ActionButton>
-                            <ActionButton quiet onClick={() => saveKduScores({}, null, { advanceToNextStudent: true })} disabled={savingKduScores || !teacherCalculation.complete}>Save & Next Student</ActionButton>
+                            <ActionButton quiet onClick={() => gradingQueryParams.get("studentWorkCourse") ? saveAndNextUngradedAssignment() : saveKduScores({}, null, { advanceToNextStudent: true })} disabled={advancingAssignment || savingKduScores || savingFeedback || !teacherCalculation.complete}>{gradingQueryParams.get("studentWorkCourse") ? "Save & Next Ungraded Assignment" : "Save & Next Student"}</ActionButton>
                             <ActionButton quiet onClick={() => { setTeacherSelections({}); setKduSaveMessage("Selections cleared locally. The saved grade remains until you save a completed rubric."); }} disabled={savingKduScores}>Clear Selections</ActionButton>
                           </div>
                         </>
@@ -2692,13 +2692,14 @@ export default function AssignmentSpeedGradingPage() {
                                 overallScore,
                               });
                             }}
-                            disabled={savingKduScores || overallScore === "" || Number(pointsEarned) < 0 || Number(pointsEarned) > Number(assignment?.points_possible || 100)}
+                            disabled={advancingAssignment || savingFeedback || savingKduScores || overallScore === "" || Number(pointsEarned) < 0 || Number(pointsEarned) > Number(assignment?.points_possible || 100)}
                           >
                             {savingKduScores ? "Saving One Score..." : "Save One Score"}
                           </ActionButton>
                           <ActionButton
                             quiet
                             onClick={() => {
+                              if (gradingQueryParams.get("studentWorkCourse")) return saveAndNextUngradedAssignment();
                               const convertedScore = convertOverallPercentToSixPointScore(overallScore);
                               saveKduScores({
                                 doScore: convertedScore,
@@ -2707,9 +2708,9 @@ export default function AssignmentSpeedGradingPage() {
                                 overallScore,
                               }, null, { advanceToNextStudent: true });
                             }}
-                            disabled={savingKduScores || overallScore === "" || Number(pointsEarned) < 0 || Number(pointsEarned) > Number(assignment?.points_possible || 100)}
+                            disabled={advancingAssignment || savingFeedback || savingKduScores || overallScore === "" || Number(pointsEarned) < 0 || Number(pointsEarned) > Number(assignment?.points_possible || 100)}
                           >
-                            {savingKduScores ? "Saving..." : "Save & Next Student"}
+                            {advancingAssignment || savingKduScores || savingFeedback ? "Saving..." : gradingQueryParams.get("studentWorkCourse") ? "Save & Next Ungraded Assignment" : "Save & Next Student"}
                           </ActionButton>
                         </div>
                       </div>
@@ -2787,10 +2788,10 @@ export default function AssignmentSpeedGradingPage() {
 
                           <ActionButton
                             quiet
-                            onClick={() => saveKduScores({}, null, { advanceToNextStudent: true })}
-                            disabled={savingKduScores}
+                            onClick={() => gradingQueryParams.get("studentWorkCourse") ? saveAndNextUngradedAssignment() : saveKduScores({}, null, { advanceToNextStudent: true })}
+                            disabled={advancingAssignment || savingFeedback || savingKduScores}
                           >
-                            {savingKduScores ? "Saving..." : "Save & Next Student"}
+                            {advancingAssignment || savingKduScores || savingFeedback ? "Saving..." : gradingQueryParams.get("studentWorkCourse") ? "Save & Next Ungraded Assignment" : "Save & Next Student"}
                           </ActionButton>
                         </div>
                       </div>
