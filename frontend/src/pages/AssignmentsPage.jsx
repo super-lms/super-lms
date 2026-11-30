@@ -1445,7 +1445,9 @@ export default function AssignmentsPage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not save assignment audience.");
       await loadAssignments();
-      setMessage("Assignment audience saved. Existing submissions and marks are preserved.");
+      setMessage(value === "all"
+        ? `“${assignment.title}” is now shared in the Master Class and all cohorts. The same assignment, files, rubric, submissions and marks are preserved. ${assignment.is_published ? "It is published for students in all cohorts." : "It remains a draft until published."}`
+        : "Assignment audience saved. Existing submissions and marks are preserved.");
     } catch (error) { setError(error.message); } finally { setSavingCohortId(null); }
   }
 
@@ -2224,6 +2226,15 @@ Quiz 1,Writing,Major Assessments,2026-04-01,First imported assignment`}
                                       .map(course => <option key={course.id} value={course.id}>{course.title || course.class_name}</option>)}
                                   </select>
                                 </label>
+                                {assignment.cohort_id && courseGroups.some(group => String(group.contentCourse.id) === String(assignment.class_id) && group.isMultiSection) && (
+                                  <div>
+                                    <ActionButton onClick={() => changeAssignmentCohort(assignment, "all")} disabled={savingCohortId !== null}>
+                                      {savingCohortId === assignment.id ? "Moving to Master Class..." : "Move to Master Class"}
+                                    </ActionButton>
+                                    <p style={{margin: "6px 0", color: "#4b5563"}}>Share this same assignment with all cohorts. Files, rubric, submissions and marks stay attached. Published assignments become available to students in all cohorts; drafts remain drafts.</p>
+                                  </div>
+                                )}
+                                {!assignment.cohort_id && <div><strong>Master Class assignment</strong> — shared with all cohorts.</div>}
                                 <div>
                                   <strong>Due:</strong> {formatDate(assignment.due_date)}
                                 </div>
