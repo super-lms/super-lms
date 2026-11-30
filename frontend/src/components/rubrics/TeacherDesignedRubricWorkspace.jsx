@@ -254,6 +254,7 @@ export default function TeacherDesignedRubricWorkspace({ assignmentId, scoringMe
 
       <div>
         <label style={labelStyle}>Performance Levels</label>
+        <p>Level 1 is the lowest score; the highest numbered level is the highest score. Check imported descriptors before saving, especially rubrics arranged strongest to weakest.</p>
         <div style={levelRowStyle}>
           {[4, 5, 6].map((level) => (
             <label key={level} style={radioLabelStyle}>

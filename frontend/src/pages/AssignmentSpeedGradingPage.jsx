@@ -1,3 +1,4 @@
+import { isTeacherRubricAssignment, usesManualScoreEntry, teacherScorePayload } from "../services/assignmentScoringMode.js";
 import { loadStudentWorkReports, nextUngradedAssignment } from "../services/studentWorkQueue.js";
 import StudentWorkQueue from "../components/StudentWorkQueue.jsx";
 import FeedbackFiles from "../components/FeedbackFiles.jsx";
@@ -381,7 +382,7 @@ export default function AssignmentSpeedGradingPage() {
   const [teacherRubricError, setTeacherRubricError] = useState("");
   const [teacherRubricLoading, setTeacherRubricLoading] = useState(true);
   const [teacherSelections, setTeacherSelections] = useState({});
-  const isTeacherRubric = assignment?.submission_required !== false && ["teacher_designed_rubric_ho", "teacher_rubric_single_score"].includes(assignment?.scoring_method);
+  const isTeacherRubric = isTeacherRubricAssignment(assignment);
   const teacherCalculation = useMemo(() => {
     if (!teacherRubric) return { error: "No teacher rubric is saved. Open Edit Assignment and save the teacher rubric." };
     try { return calculateTeacherRubric(teacherRubric, teacherSelections); }
@@ -409,7 +410,7 @@ export default function AssignmentSpeedGradingPage() {
     setTeacherSelections(saved && saved.revision === teacherRubric?.updated_at ? saved.selections || {} : {});
   }, [assignmentId, selectedRow?.student_email, teacherRubric]);
 
-  const isOneScoreAssignment = assignment?.submission_required === false || assignment?.scoring_method === "single_score_kdu";
+  const isOneScoreAssignment = usesManualScoreEntry(assignment);
 
   useEffect(() => {
     setSearchText("");
@@ -1202,8 +1203,7 @@ export default function AssignmentSpeedGradingPage() {
           notSubmitted: !scoreOverrides.excused && notSubmittedDraft,
           gradeExistingWork: scoreOverrides.gradeExistingWork === true,
           ...(scoreOverrides.directPercentage ? {directPercentage:true} : {}),
-          ...((assignment?.submission_required === false || Object.prototype.hasOwnProperty.call(scoreOverrides, "overallScore"))
-            ? { pointsEarned: scoreOverrides.pointsEarned ?? pointsEarned, ...(assignment?.submission_required === false ? {directPercentage: true} : {}) } : {}),
+          ...teacherScorePayload(assignment, scoreOverrides, pointsEarned, nextOverallScore),
           ...(isTeacherRubric ? {
             teacherRubricSelections: teacherSelections,
             teacherRubricRevision: teacherRubric?.updated_at,
@@ -1211,9 +1211,6 @@ export default function AssignmentSpeedGradingPage() {
           doScore: toSafeScore(nextDoScore),
           knowScore: toSafeScore(nextKnowScore),
           understandScore: toSafeScore(nextUnderstandScore),
-          overallScore: (assignment?.submission_required === false || Object.prototype.hasOwnProperty.call(scoreOverrides, "overallScore"))
-  ? (nextOverallScore === "" ? null : Number(nextOverallScore))
-  : null,
         }),
       });
 
@@ -1342,7 +1339,7 @@ export default function AssignmentSpeedGradingPage() {
       (value) => String(value ?? "").trim() !== ""
     );
 
-    if (scoresAreComplete) {
+    if (isTeacherRubric || scoresAreComplete) {
       const scoresSaved = await saveKduScores();
 
       if (!scoresSaved) {
