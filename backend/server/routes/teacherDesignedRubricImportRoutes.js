@@ -5,6 +5,7 @@ const fs = require("fs");
 const mammoth = require("mammoth");
 const { PDFParse } = require("pdf-parse");
 const xlsx = require("xlsx");
+const { rowsToRubric } = require("../teacherRubricSheetImport");
 const { parseRubricTableText } = require("../teacherRubricTextImport");
 
 const router = express.Router();
@@ -205,62 +206,8 @@ function linesToRubric(lines, fallbackTitle) {
 }
 
 function sheetToRubric(workbook, fallbackTitle) {
-  const firstSheetName = workbook.SheetNames[0];
-  const sheet = workbook.Sheets[firstSheetName];
-  const rows = xlsx.utils.sheet_to_json(sheet, { header: 1, defval: "" });
-
-  const usableRows = rows
-    .map((row) => row.map((cell) => String(cell || "").trim()))
-    .filter((row) => row.some(Boolean));
-
-  const title =
-    usableRows.flat().find((cell) => cell.length >= 6 && cell.length <= 90) ||
-    fallbackTitle ||
-    "Imported Excel Rubric";
-
-  const headerRow =
-    usableRows.find((row) => row.filter(Boolean).length >= 4) ||
-    usableRows[0] ||
-    [];
-
-  const possibleLevelCount = Math.min(6, Math.max(4, headerRow.filter(Boolean).length - 1));
-  const levelCount = [4, 5, 6].includes(possibleLevelCount) ? possibleLevelCount : 4;
-
-  const criteriaRows = usableRows.filter((row) => {
-    const first = String(row[0] || "").trim();
-    return first && first.toLowerCase() !== title.toLowerCase() && first.length <= 120;
-  });
-
-  const criteria = criteriaRows.slice(0, 12).map((row, index) => {
-    const descriptors = {};
-
-    for (let level = 1; level <= levelCount; level += 1) {
-      descriptors[`level_${level}`] = row[level] || "";
-    }
-
-    return {
-      id: `imported-criterion-${Date.now()}-${index}`,
-      name: row[0],
-      weight: "",
-      descriptors,
-    };
-  });
-
-  return {
-    title,
-    level_count: levelCount,
-    criteria: criteria.length
-      ? criteria
-      : [
-          {
-            id: `imported-criterion-${Date.now()}-fallback`,
-            name: "Imported criterion",
-            weight: "",
-            descriptors: {},
-          },
-        ],
-    raw_text: usableRows.map((row) => row.join(" | ")).join("\n"),
-  };
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  return rowsToRubric(xlsx.utils.sheet_to_json(sheet, {header:1, defval:""}), fallbackTitle);
 }
 
 router.post(
