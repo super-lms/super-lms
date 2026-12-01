@@ -85,7 +85,7 @@ export default function TeacherDesignedRubricWorkspace({ assignmentId, scoringMe
       setLevelLabels(Array.isArray(imported.level_labels) ? imported.level_labels : []);
       setCriteria(Array.isArray(imported.criteria) ? imported.criteria : []);
       setRawImportText(imported.raw_text || "");
-      setMessage("Rubric imported. Review and edit the preview, then save.");
+      setMessage(`${imported.criteria?.length || 0} criteria imported. Review every criterion, weight and level heading before saving.${imported.warnings?.length ? " " + imported.warnings.join(" ") : ""}`);
     } catch (err) {
       setError(err.message || "Failed to import rubric.");
     } finally {

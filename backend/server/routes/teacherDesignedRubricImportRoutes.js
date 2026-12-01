@@ -5,6 +5,7 @@ const fs = require("fs");
 const mammoth = require("mammoth");
 const { PDFParse } = require("pdf-parse");
 const xlsx = require("xlsx");
+const { parseRubricTableText } = require("../teacherRubricTextImport");
 
 const router = express.Router();
 
@@ -49,8 +50,9 @@ function decodeHtml(value) {
 }
 
 function docxTableToRubric(html, fallbackTitle) {
-  const tableHtml = String(html || "").match(/<table[\s\S]*?<\/table>/i)?.[0];
-  if (!tableHtml) return null;
+  const tables = String(html || "").match(/<table[\s\S]*?<\/table>/gi) || [];
+  if (!tables.length) return null;
+  const tableHtml = tables.join("\n");
   const rows = [...tableHtml.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]
     .map((match) => [...match[1].matchAll(/<(?:td|th)\b[^>]*>([\s\S]*?)<\/(?:td|th)>/gi)].map((cell) => cleanText(decodeHtml(cell[1]))))
     .filter((row) => row.some(Boolean));
@@ -58,14 +60,14 @@ function docxTableToRubric(html, fallbackTitle) {
   const levelLabels = header.slice(1).filter(Boolean).slice(0, 6);
   if (!header[0] || ![4, 5, 6].includes(levelLabels.length)) return null;
 
-  const criteria = rows.slice(1).map((row, index) => {
+  const criteria = rows.slice(1).filter(row => !( /^criteri(on|a)/i.test(row[0]) && row.slice(1).join("|") === header.slice(1).join("|"))).map((row, index) => {
     const name = cleanText(row[0]);
     if (!name) return null;
     const descriptors = {};
     levelLabels.forEach((_label, levelIndex) => {
       descriptors[`level_${levelIndex + 1}`] = cleanText(row[levelIndex + 1]);
     });
-    return { id: `imported-criterion-${Date.now()}-${index}`, name, weight: "", descriptors };
+    return { id: `imported-criterion-${Date.now()}-${index}`, name, weight: name.match(/\b(\d+(?:\.\d+)?)\s*%/)?.[1] || "", level_labels: levelLabels, descriptors };
   }).filter(Boolean);
   if (!criteria.length) return null;
 
@@ -119,6 +121,8 @@ function isLikelyHeading(line) {
 }
 
 function linesToRubric(lines, fallbackTitle) {
+  const structured = parseRubricTableText(lines.join("\n"), fallbackTitle);
+  if (structured) return structured;
   const title =
     lines.find((line) => line.length >= 6 && line.length <= 90 && !isLikelyHeading(line)) ||
     fallbackTitle ||
@@ -182,7 +186,7 @@ function linesToRubric(lines, fallbackTitle) {
   });
 
   const finalCriteria = criteria.length
-    ? criteria.slice(0, 6)
+    ? criteria
     : [
         {
           id: `imported-criterion-${Date.now()}-fallback`,
