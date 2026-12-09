@@ -1,3 +1,4 @@
+import {AssignmentAttemptLimit} from "../components/AssignmentAttemptSettings.jsx";
 import StudentWorkQueue from "../components/StudentWorkQueue.jsx";
 import { assignmentProgress } from "../services/assignmentProgress.js";
 import AssignmentCard from "../components/AssignmentCard.jsx";
@@ -275,6 +276,7 @@ export default function AssignmentsPage() {
   const [availableFrom, setAvailableFrom] = useState("")
   const [dueDate, setDueDate] = useState("")
   const [submissionRequired, setSubmissionRequired] = useState(true)
+  const [maxAttempts,setMaxAttempts]=useState("")
   const [pointsPossible, setPointsPossible] = useState("100")
   const [isPublished, setIsPublished] = useState(false)
 
@@ -897,6 +899,7 @@ export default function AssignmentsPage() {
         due_date: assignmentInstant(dueDate),
         points_possible: Number(pointsPossible),
         submission_required: submissionRequired,
+        max_attempts:maxAttempts===""?null:Number(maxAttempts),
         is_published: isPublished,
         subcategory_id: Number(selectedSubcategoryId),
       }),
@@ -2014,6 +2017,7 @@ export default function AssignmentsPage() {
                           </InputBlock>
 
                           <AssignmentSubmissionSetting value={submissionRequired} onChange={setSubmissionRequired} />
+                          {submissionRequired && <AssignmentAttemptLimit value={maxAttempts} onChange={setMaxAttempts}/>}
                           <InputBlock label="Points Possible">
                             <input type="number" min="0.01" step="0.01" value={pointsPossible} onChange={(e) => setPointsPossible(e.target.value)} />
                           </InputBlock>

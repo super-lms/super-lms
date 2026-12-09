@@ -85,7 +85,10 @@ app.use("/api", (req, res, next) => {
     error: "SUPER LMS detected a database lock and is repairing it automatically. No work has been lost. Please wait about one minute, then try again.",
   });
 });
-const heldSubmissions = require('./heldSubmissions').createHeldSubmissions(pool, submissionDeadlines, ensureSubmissionAttachmentsTable);
+const assignmentAttempts = require('./assignmentAttempts').createAssignmentAttempts(pool, ensureSubmissionAttachmentsTable);
+const {parseLimit:parseAssignmentAttemptLimit} = require('./assignmentAttempts');
+const heldSubmissions = require('./heldSubmissions').createHeldSubmissions(pool, submissionDeadlines, ensureSubmissionAttachmentsTable, assignmentAttempts);
+app.use('/api/assignments',require('./routes/assignmentAttemptRoutes').createAssignmentAttemptRouter(pool,assignmentAttempts));
 app.use('/api/assignments',require('./routes/lateSubmissionRoutes').createLateSubmissionRouter(pool,submissionDeadlines,heldSubmissions));
 app.use('/api/assignments',require('./routes/readAloudRoutes').createReadAloudRouter(pool,submissionDeadlines,{studentHasLiveCourseAccess,assignmentIsAvailableToStudents}));
 app.use('/api/stock-game',require('./routes/stockGameRoutes').createStockGameRouter(pool));
@@ -1727,6 +1730,7 @@ async function ensureCourseStructureTemplateTables() {
 
 let assignmentRuntimeColumnsReady;
 async function ensureAssignmentRuntimeColumns() {
+  await assignmentAttempts.ensure();
   if (!assignmentRuntimeColumnsReady) {
     assignmentRuntimeColumnsReady = (async () => {
       const result = await pool.query(`
@@ -5523,6 +5527,8 @@ app.get('/api/classes/:classId/assignment-counts', authenticateJWT, requireRole(
 app.post("/api/assignments", authenticateJWT, requireRole("admin", "teacher"), async (req, res) => {
   try {
     await ensureAssignmentRuntimeColumns();
+    await assignmentAttempts.ensure();
+    const maxAttempts=parseAssignmentAttemptLimit(req.body.max_attempts);
 
     await ensureAssignmentTimeZones(pool);
     const { class_id, teacher_id, title, description, available_from, due_date, subcategory_id } = req.body;
@@ -5562,10 +5568,10 @@ app.post("/api/assignments", authenticateJWT, requireRole("admin", "teacher"), a
     const sortOrder = Number(sortResult.rows[0]?.next_sort_order || 1);
 
     const result = await pool.query(
-      `INSERT INTO assignments (class_id, teacher_id, title, description, points_possible, available_from, due_date, subcategory_id, is_published, sort_order, cohort_id, submission_required, scoring_method)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+      `INSERT INTO assignments (class_id, teacher_id, title, description, points_possible, available_from, due_date, subcategory_id, is_published, sort_order, cohort_id, submission_required, scoring_method, max_attempts)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        RETURNING *`,
-      [contentCourseId, teacher_id, title, description, pointsPossible, available_from || null, due_date || null, subcategory_id, isPublished, sortOrder, cohortId, submissionRequired, submissionRequired ? "rubric" : "single_score_kdu"]
+      [contentCourseId, teacher_id, title, description, pointsPossible, available_from || null, due_date || null, subcategory_id, isPublished, sortOrder, cohortId, submissionRequired, submissionRequired ? "rubric" : "single_score_kdu", maxAttempts]
     );
 
     return res.json(result.rows[0]);
@@ -5653,7 +5659,7 @@ app.post("/api/assignments/:assignmentId/duplicate", authenticateJWT, requireRol
     );
 
     const newAssignment = newAssignmentResult.rows[0];
-    const modeCopy = await client.query(`UPDATE assignments SET submission_required = original.submission_required, scoring_method = original.scoring_method FROM assignments original WHERE original.id=$1 AND assignments.id=$2 RETURNING assignments.*`, [assignmentId, newAssignment.id]);
+    const modeCopy = await client.query(`UPDATE assignments SET submission_required = original.submission_required, scoring_method = original.scoring_method, max_attempts = original.max_attempts FROM assignments original WHERE original.id=$1 AND assignments.id=$2 RETURNING assignments.*`, [assignmentId, newAssignment.id]);
     Object.assign(newAssignment, modeCopy.rows[0]);
 
     const sectionResult = await client.query(
@@ -5870,6 +5876,9 @@ app.post("/api/assignments/:assignmentId/reorder", authenticateJWT, requireRole(
 app.put("/api/assignments/:assignmentId", authenticateJWT, requireRole("admin", "teacher"), async (req, res) => {
   try {
     await ensureAssignmentTimeZones(pool);
+    await assignmentAttempts.ensure();
+    const hasAttemptLimit=Object.hasOwn(req.body,"max_attempts");
+    const maxAttempts=parseAssignmentAttemptLimit(req.body.max_attempts);
     const assignmentId = Number(req.params.assignmentId);
     const title = String(req.body.title || "").trim();
     const description = String(req.body.description || "").trim();
@@ -5964,6 +5973,7 @@ app.put("/api/assignments/:assignmentId", authenticateJWT, requireRole("admin", 
           is_published = COALESCE($10, is_published),
           points_possible = COALESCE($11, points_possible),
           submission_required = COALESCE($13, submission_required),
+          max_attempts = CASE WHEN $14::boolean THEN $15::integer ELSE max_attempts END,
           updated_at = NOW()
       WHERE id = $12
       RETURNING *
@@ -5982,6 +5992,7 @@ app.put("/api/assignments/:assignmentId", authenticateJWT, requireRole("admin", 
         pointsPossible,
         assignmentId,
         typeof req.body.submission_required === "boolean" ? req.body.submission_required : null,
+        hasAttemptLimit,maxAttempts,
       ]
     );
 
@@ -6018,7 +6029,7 @@ app.put("/api/assignments/:assignmentId", authenticateJWT, requireRole("admin", 
     });
   } catch (err) {
     console.error("PUT /api/assignments/:assignmentId failed:", err);
-    return res.status(500).json({ error: "Failed to update assignment" });
+    return res.status(err.status||500).json({ error:err.status?err.message:"Failed to update assignment" });
   }
 });
 
@@ -6864,6 +6875,7 @@ app.get(
       const decline = await submissionDeadlines.activeDecline(assignmentId, studentUserId);
       return res.json({
         decline,
+        attempt_settings: await assignmentAttempts.publicState(assignmentId,studentUserId),
         held_work: held,
         assignment: assignmentResult.rows[0],
         submission,
@@ -6881,6 +6893,7 @@ app.post("/api/assignments/:assignmentId/student-submit", authenticateJWT, requi
   let submissionClient;
     let submissionCommitted=false;
   try {
+    await assignmentAttempts.ensure();
     const assignmentId = Number(req.params.assignmentId);
     let studentName = String(req.body.student_name || "").trim();
     const studentEmail = String(req.user?.role === "student" ? req.user.email : req.body.student_email || "")
@@ -6962,7 +6975,9 @@ app.post("/api/assignments/:assignmentId/student-submit", authenticateJWT, requi
         studentEmail, studentName, content, state:req.deadlineAcceptance}));
     }
     submissionClient=await pool.connect();await submissionClient.query('BEGIN');
-    const existingResult = existingAttachmentSubmissionResult;
+    const unchanged=await assignmentAttempts.unchanged(submissionClient,assignmentId,studentUserId,content);
+    if(!unchanged)await assignmentAttempts.begin(submissionClient,assignmentId,studentUserId);
+    const existingResult = await submissionClient.query(`SELECT id FROM submissions WHERE assignment_id=$1 AND (student_id=$2 OR LOWER(student_email)=$3) ORDER BY id LIMIT 1 FOR UPDATE`,[assignmentId,studentUserId,studentEmail]);
 
     if (existingResult.rows.length > 0) {
       const updatedResult = await submissionClient.query(
@@ -6992,9 +7007,11 @@ app.post("/api/assignments/:assignmentId/student-submit", authenticateJWT, requi
       );
 
       await submissionDeadlines.record(req.deadlineAcceptance,assignmentId,studentUserId,updatedResult.rows[0].id,'text',submissionClient);
+      await assignmentAttempts.complete(submissionClient,assignmentId,studentUserId);
       await submissionClient.query('COMMIT');submissionCommitted=true;
       return res.json({
         accepted_past_due:!!req.deadlineAcceptance?.late,
+        attempt_settings:await assignmentAttempts.publicState(assignmentId,studentUserId),
         success: true,
         submission_status: "submitted",
         assignment: assignmentResult.rows[0],
@@ -7069,9 +7086,11 @@ app.post("/api/assignments/:assignmentId/student-submit", authenticateJWT, requi
     );
 
     await submissionDeadlines.record(req.deadlineAcceptance,assignmentId,studentUserId,insertedResult.rows[0].id,'text',submissionClient);
+      await assignmentAttempts.complete(submissionClient,assignmentId,studentUserId);
       await submissionClient.query('COMMIT');submissionCommitted=true;
     return res.json({
       accepted_past_due:!!req.deadlineAcceptance?.late,
+      attempt_settings:await assignmentAttempts.publicState(assignmentId,studentUserId),
       success: true,
       submission_status: "submitted",
       assignment: assignmentResult.rows[0],
@@ -7166,6 +7185,7 @@ app.post(
     let submissionCommitted=false;
     try {
       await ensureSubmissionAttachmentsTable();
+      await assignmentAttempts.ensure();
 
       const assignmentId = Number(req.params.assignmentId);
       const studentEmail = String(req.user?.role === "student" ? req.user.email : req.body.student_email || "").trim().toLowerCase();
@@ -7232,6 +7252,7 @@ app.post(
         return res.json(result);
       }
       submissionClient=await pool.connect();await submissionClient.query('BEGIN');
+      await assignmentAttempts.begin(submissionClient,assignmentId,studentUserId);
       const submissionResult = await submissionClient.query(
         `
         SELECT id
@@ -7505,7 +7526,9 @@ app.post(
 
 /* DELETE STUDENT ATTACHMENT */
 app.delete("/api/student-attachments/:attachmentId", authenticateJWT, requireRole("admin", "student"), async (req, res) => {
+  let attachmentClient;
   try {
+    await assignmentAttempts.ensure();
     await ensureSubmissionAttachmentsTable();
 
     const attachmentId = Number(req.params.attachmentId);
@@ -7539,7 +7562,9 @@ app.delete("/api/student-attachments/:attachmentId", authenticateJWT, requireRol
       catch(error){return res.status(error.status||500).json({error:error.status?error.message:'Unable to check the deadline.',code:error.code});}
     }
 
-    await pool.query(
+    attachmentClient=await pool.connect();await attachmentClient.query('BEGIN');
+    if(req.user.role==='student')await assignmentAttempts.begin(attachmentClient,attachment.assignment_id,Number(req.user.id));
+    await attachmentClient.query(
       `
       DELETE FROM submission_attachments
       WHERE id = $1
@@ -7547,6 +7572,7 @@ app.delete("/api/student-attachments/:attachmentId", authenticateJWT, requireRol
       [attachmentId]
     );
 
+    await attachmentClient.query('COMMIT');
     const storedName = String(attachment.stored_name || "").trim();
 
     if (storedName) {
@@ -7566,9 +7592,10 @@ app.delete("/api/student-attachments/:attachmentId", authenticateJWT, requireRol
       deleted_attachment_id: attachmentId,
     });
   } catch (err) {
+    if(attachmentClient)await attachmentClient.query('ROLLBACK').catch(()=>{});
     console.error("DELETE /api/student-attachments/:attachmentId failed:", err);
-    return res.status(500).json({ error: "Failed to delete student attachment" });
-  }
+    return res.status(err.status||500).json({ error:err.status?err.message:"Failed to delete student attachment" });
+  }finally{attachmentClient?.release();}
 });
 
 
@@ -11206,7 +11233,7 @@ app.post("/api/courses/:courseId/duplicate", authenticateJWT, requireRole("admin
       );
 
       const newAssignmentId = Number(newAssignmentResult.rows[0].id);
-      await client.query(`UPDATE assignments SET submission_required = original.submission_required, scoring_method = original.scoring_method FROM assignments original WHERE original.id=$1 AND assignments.id=$2`, [assignment.id, newAssignmentId]);
+      await client.query(`UPDATE assignments SET submission_required = original.submission_required, scoring_method = original.scoring_method, max_attempts = original.max_attempts FROM assignments original WHERE original.id=$1 AND assignments.id=$2`, [assignment.id, newAssignmentId]);
       copiedAssignmentCount += 1;
 
       const sectionResult = await client.query(

@@ -306,6 +306,8 @@ export function SubmissionEditor({
   const submissionStatusLabel = formatSubmissionStatus(submissionState?.submission_status || "not_submitted")
   const existingFeedback = submissionState?.submission?.feedback || ""
   const existingScore = submissionState?.submission?.score
+  const attemptSettings=submissionState?.attempt_settings;
+  const attemptsLocked=attemptSettings?.can_edit===false;
   const existingContent = submissionState?.submission?.content || ""
 
   async function downloadAssignmentResource(resource) {
@@ -354,6 +356,8 @@ export function SubmissionEditor({
           <div>{existingScore === null || existingScore === undefined ? "Not graded" : existingScore}</div>
         </DetailCard>
       </div>
+
+      {assignment?.submission_required !== false && attemptSettings && <NoticeBox>Submission attempts used or in progress: {attemptSettings.used} of {attemptSettings.limit??"Unlimited"}. {attemptsLocked?"Ask your teacher for an extra attempt before changing this submission.":"Attach all your files, then use Save Submission to finish this attempt."}</NoticeBox>}
 
       {assignment?.submission_required !== false && submissionState?.decline ? <NoticeBox>{submissionState.decline.message}</NoticeBox> : null}
       {assignment?.submission_required !== false && submissionState?.held_work?.length > 0 ? (
@@ -426,6 +430,7 @@ export function SubmissionEditor({
               rows="10"
               value={draftText}
               onChange={(e) => onDraftChange(e.target.value)}
+              disabled={attemptsLocked||submissionSaving}
               style={textareaStyle}
               placeholder="Write your response here."
             />
@@ -442,7 +447,7 @@ export function SubmissionEditor({
               id="student-assignment-file"
               accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.txt,.rtf,.jpg,.jpeg,.png,.gif,.webp,.heic,audio/*,video/*"
               onChange={onAttachmentFileChange}
-              disabled={attachmentUploading}
+              disabled={attemptsLocked||attachmentUploading||submissionSaving}
               style={fileInputStyle}
             />
 
@@ -485,7 +490,7 @@ export function SubmissionEditor({
                       <ActionButton
                         quiet
                         onClick={() => onDeleteAttachment(attachment)}
-                        disabled={String(deletingAttachmentId) === String(attachment.id)}
+                        disabled={attemptsLocked||submissionSaving||String(deletingAttachmentId) === String(attachment.id)}
                       >
                         {String(deletingAttachmentId) === String(attachment.id) ? "Deleting..." : "Delete"}
                       </ActionButton>
@@ -497,7 +502,7 @@ export function SubmissionEditor({
           </div>
 
           <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "16px" }}>
-            <ActionButton onClick={onSave} disabled={submissionSaving || (String(draftText || "").trim() === "" && attachments.length === 0)}>
+            <ActionButton onClick={onSave} disabled={attemptsLocked||submissionLoading||attachmentUploading||attachmentLoading||Boolean(deletingAttachmentId)||submissionSaving || (String(draftText || "").trim() === "" && attachments.length === 0)}>
               {submissionSaving ? "Saving Submission..." : "Save Submission"}
             </ActionButton>
             <ActionButton quiet onClick={onClose}>

@@ -1,9 +1,10 @@
 const {DECLINED_MESSAGE,pastDue}=require('./submissionDeadline');
 // Late work stays outside submissions/gradebook until a teacher approves it.
-function createHeldSubmissions(pool, deadlines, ensureAttachments) {
+function createHeldSubmissions(pool, deadlines, ensureAttachments, attempts) {
   let ready;
   async function ensure() {
     await deadlines.ensure();
+    if(attempts)await attempts.ensure();
     if (!ready) ready = (async () => {
       await pool.query(`CREATE TABLE IF NOT EXISTS assignment_held_work (
       id SERIAL PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
@@ -33,7 +34,7 @@ function createHeldSubmissions(pool, deadlines, ensureAttachments) {
     return result.rows;
   }
   // Caller holds the per-student lock. Approval and promotion commit together.
-  async function promote(client, assignmentId, studentId, permissionId) {
+  async function promote(client, assignmentId, studentId, permissionId, finish=true) {
     // Keep attachment bytes inside PostgreSQL while promoting them. Loading every
     // BYTEA into Node at once can exhaust the web process during whole-class
     // approval and temporarily take unrelated requests (including login) down.
@@ -41,6 +42,7 @@ function createHeldSubmissions(pool, deadlines, ensureAttachments) {
       FROM assignment_held_work
       WHERE assignment_id=$1 AND student_id=$2 AND approved_at IS NULL AND declined_at IS NULL ORDER BY id FOR UPDATE`, [assignmentId, studentId]);
     if (!held.rows.length) return 0;
+    if(attempts)await attempts.begin(client,assignmentId,studentId);
     const first = held.rows[0];
     const existing = await client.query(`SELECT id FROM submissions WHERE assignment_id=$1
       AND (student_id=$2 OR LOWER(student_email)=$3) ORDER BY id LIMIT 1 FOR UPDATE`, [assignmentId, studentId, first.student_email]);
@@ -67,6 +69,7 @@ function createHeldSubmissions(pool, deadlines, ensureAttachments) {
       // Keep the receipt/audit metadata, but don't duplicate file bytes after promotion.
       await client.query('UPDATE assignment_held_work SET approved_at=NOW(),submission_id=$1,file_data=NULL WHERE id=$2', [submissionId, item.id]);
     }
+    if(attempts&&finish)await attempts.complete(client,assignmentId,studentId);
     return held.rows.length;
   }
   async function hold({assignmentId, studentId, studentEmail, studentName, state, content, file}) {
@@ -76,6 +79,7 @@ function createHeldSubmissions(pool, deadlines, ensureAttachments) {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock($1::INTEGER,0)', [assignmentId]);
       await lock(client, assignmentId, studentId);
+      if(attempts)await attempts.begin(client,assignmentId,studentId);
       if(await deadlines.activeDecline(assignmentId,studentId,client))throw Object.assign(Error(DECLINED_MESSAGE),{status:403,code:'SUBMISSION_DECLINED'});
       // Keep the newest held text; files accumulate, just as normal attachments do.
       if (!file) await client.query(`DELETE FROM assignment_held_work WHERE assignment_id=$1 AND student_id=$2
@@ -92,10 +96,10 @@ function createHeldSubmissions(pool, deadlines, ensureAttachments) {
       if (!currentDeadline.rows.length) throw Object.assign(Error('Assignment not found'), {status:404});
       const stillPastDue = pastDue(currentDeadline.rows[0].due_date);
       const approved = !stillPastDue || permission.rows[0]?.enabled === true;
-      if (approved) await promote(client, assignmentId, studentId, permission.rows[0]?.id || null);
+      if (approved) await promote(client, assignmentId, studentId, permission.rows[0]?.id || null, !file);
       const heldWork = approved ? [] : await pending(assignmentId, studentId, client);
       await client.query('COMMIT');
-      return {held_work:heldWork,success:true,pending_approval:!approved,accepted_past_due:approved && stillPastDue,
+      return {attempt_settings:attempts?await attempts.publicState(assignmentId,studentId):undefined,held_work:heldWork,success:true,pending_approval:!approved,accepted_past_due:approved && stillPastDue,
         submission_status:approved ? 'submitted' : 'awaiting_approval',submission:{content:content || ''}};
     } catch (error) {
       await client.query('ROLLBACK');

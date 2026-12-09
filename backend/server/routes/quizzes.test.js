@@ -19,7 +19,7 @@ test('admin library and status changes stay within the account school; teacher l
  const foreign='8bf2cac4-32e1-4c94-b60b-d2f297b11f83';
  const records=[{id,author_id:9,school_id:12,title:'Carrie quiz',questions:JSON.stringify(qs),status:'draft'}, {id:foreign,author_id:9,school_id:99,title:'Other school',questions:JSON.stringify(qs),status:'draft'}];
  const pool={async query(sql,args){
-  if(sql.startsWith('CREATE'))return {rows:[]};
+  if(sql.startsWith('CREATE')||sql.startsWith('ALTER'))return {rows:[]};
   if(sql.startsWith('SELECT NULLIF'))return {rows:[{school_id:12}]};
   if(sql.startsWith('SELECT q.*')){assert.match(sql,/q.school_id IS NOT DISTINCT FROM \$1/);assert.match(sql,/q.author_id=\$2 OR \$2::integer IS NULL/);return {rows:records.filter(q=>q.school_id===args[0]&&(args[1]===null||q.author_id===args[1])).map(q=>({...q,author_name:'Carrie'}))};}
   if(sql.startsWith('SELECT r.*')){assert.match(sql,/s.school_id IS NOT DISTINCT FROM \$1/);return {rows:[]};}

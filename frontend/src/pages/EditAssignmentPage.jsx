@@ -1,3 +1,4 @@
+import AssignmentAttemptSettings,{AssignmentAttemptLimit} from "../components/AssignmentAttemptSettings.jsx";
 import AssignmentSubmissionSetting from "../components/AssignmentSubmissionSetting";
 import AssignmentDueDate from "../components/AssignmentDueDate.jsx";
 import ReadAloudAssignment from "../components/ReadAloudAssignment.jsx";
@@ -80,6 +81,7 @@ export default function EditAssignmentPage() {
   const [availableFrom, setAvailableFrom] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [submissionRequired, setSubmissionRequired] = useState(true);
+  const [maxAttempts,setMaxAttempts]=useState("");
   const [pointsPossible, setPointsPossible] = useState("100");
   const [isPublished, setIsPublished] = useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState("");
@@ -248,6 +250,7 @@ export default function EditAssignmentPage() {
       );
       setPointsPossible(String(foundAssignment.points_possible || 100));
       setSubmissionRequired(foundAssignment.submission_required !== false);
+      setMaxAttempts(foundAssignment.max_attempts??"");
       setIsPublished(foundAssignment.is_published === true);
       setGeneratedRubricTitle(`${foundAssignment.title || "Assignment"} KDU Rubric`);
       setScoringMethod(foundAssignment.scoring_method || "rubric");
@@ -728,6 +731,7 @@ export default function EditAssignmentPage() {
           due_date: cleanDueDate,
           points_possible: Number(pointsPossible),
           submission_required: submissionRequired,
+          max_attempts:maxAttempts===""?null:Number(maxAttempts),
           is_published: isPublished,
           subcategory_id: Number(selectedSubcategoryId),
           scoring_method: scoringMethod,
@@ -753,6 +757,7 @@ export default function EditAssignmentPage() {
         due_date: cleanDueDate,
         points_possible: Number(pointsPossible),
           submission_required: submissionRequired,
+          max_attempts:maxAttempts===""?null:Number(maxAttempts),
         is_published: isPublished,
         subcategory_id: Number(selectedSubcategoryId),
         category_name: selectedCategory
@@ -1312,6 +1317,8 @@ export default function EditAssignmentPage() {
             assignmentSections={assignmentSections}
           />
 
+          {submissionRequired && <AssignmentAttemptSettings key={assignmentId} assignmentId={assignmentId}/>}
+
           <WorkflowStep number="1" title="Assignment Details">
             <div style={{ display: "grid", gap: "14px" }}>
               <div>
@@ -1330,6 +1337,7 @@ export default function EditAssignmentPage() {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "14px" }}>
                 <div>
                   <AssignmentSubmissionSetting value={submissionRequired} onChange={setSubmissionRequired} />
+                  {submissionRequired && <AssignmentAttemptLimit value={maxAttempts} onChange={setMaxAttempts}/>}
                   <EditAssignmentFieldLabel>Points Possible</EditAssignmentFieldLabel>
                   <input
                     type="number"
