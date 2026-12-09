@@ -94,6 +94,7 @@ app.use('/api/feedback-files',require('./routes/feedbackFileRoutes').createFeedb
 app.use('/api/self-study',require('./routes/selfStudyRoutes').createSelfStudyRouter(pool));
 app.use('/api/admin/grade-export',require('./schoolGradeExport').createSchoolGradeExportRouter(pool));
 app.use('/api/admin/risk-alerts',require('./routes/adminRiskRoutes').createAdminRiskRouter(pool));
+app.use('/api/admin/student-transfers', require('./routes/studentTransferRoutes').createStudentTransferRouter(pool, async () => { await ensureAttendanceTables(); await ensureStudentReportCommentsTable(); await ensureCourseScheduleSettingsTable(); }));
 app.use("/api", (req, res, next) => {
   res.set("Cache-Control", "private, no-store, no-cache, must-revalidate");
   res.set("Pragma", "no-cache");

@@ -1,3 +1,4 @@
+import StudentClassTransfer from "../components/StudentClassTransfer.jsx";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../AuthContext.jsx";
@@ -612,6 +613,8 @@ export default function ClassRosterPage() {
               ))}
             </select>
           </div>
+
+          {isAdmin && selectedCourseId && <StudentClassTransfer key={selectedCourseId} sourceId={selectedCourseId} courses={courses} students={students} loading={studentsLoading} onTransferred={loadRoster} />}
 
           <div style={{display:"flex",gap:"10px",flexWrap:"wrap",margin:"16px 0"}}>
             <button type="button" disabled={!selectedCourse || studentsLoading || !students.length}

@@ -1,0 +1,78 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+const {Pool}=require('pg'),express=require('express'),jwt=require('jsonwebtoken');
+const {createStudentTransferRouter,ensureTransferAudit}=require('../server/routes/studentTransferRoutes');
+const bin=process.env.POSTGRES_TEST_BIN;
+test('transactional admin transfers preserve work and refuse conflicts',{skip:!bin},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lms-transfer-'));let pool,server,started=false;
+ function pg(cmd,args){const r=spawnSync(path.join(bin,cmd),args,{encoding:'utf8'});assert.equal(r.status,0,r.stderr||r.stdout);}
+ try{
+  pg('initdb',['-D',dir+'/data','-A','trust','-U','test','--no-locale']);
+  pg('pg_ctl',['-D',dir+'/data','-l',dir+'/log','-o',`-k ${dir} -h '' -p 58439`,'-w','start']);started=true;
+  pool=new Pool({host:dir,port:58439,user:'test',database:'postgres'});
+  await pool.query(`CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,email TEXT,role TEXT);
+   CREATE TABLE courses(id INTEGER PRIMARY KEY,title TEXT,master_course_id INTEGER,is_live BOOLEAN DEFAULT TRUE);
+   CREATE TABLE class_enrollments(class_id INTEGER,student_user_id INTEGER,UNIQUE(class_id,student_user_id));
+   CREATE TABLE assignments(id INTEGER PRIMARY KEY,title TEXT,class_id INTEGER,cohort_id INTEGER);
+   CREATE TABLE submissions(id INTEGER PRIMARY KEY,student_id INTEGER,student_email TEXT,assignment_id INTEGER,score NUMERIC,content TEXT);
+   CREATE TABLE attendance_sessions(id SERIAL PRIMARY KEY,course_id INTEGER,attendance_date DATE,UNIQUE(course_id,attendance_date));
+   CREATE TABLE attendance_records(id INTEGER PRIMARY KEY,attendance_session_id INTEGER REFERENCES attendance_sessions(id),student_email TEXT,status TEXT,note TEXT,UNIQUE(attendance_session_id,student_email));
+   CREATE TABLE student_report_comments(id INTEGER PRIMARY KEY,class_id INTEGER,student_user_id INTEGER,com1 TEXT,com2 TEXT,UNIQUE(class_id,student_user_id));
+   CREATE TABLE course_schedule_settings(course_id INTEGER PRIMARY KEY,semester TEXT);
+   CREATE TABLE student_report_cards(id INTEGER PRIMARY KEY,class_id INTEGER,student_user_id INTEGER,card JSONB);
+   INSERT INTO users VALUES(1,'Admin','admin@test','admin'),(2,'Student','student@test','student'),(3,'Teacher','teacher@test','teacher'),(4,'Other','other@test','student');
+   INSERT INTO courses VALUES(11,'CTS 10A',NULL,TRUE),(12,'CTS 10B',11,TRUE),(13,'Other course',NULL,TRUE);
+   INSERT INTO class_enrollments VALUES(11,2),(11,4),(13,2);
+   INSERT INTO assignments VALUES(100,'Shared',11,NULL);
+   INSERT INTO submissions VALUES(1000,2,'student@test',100,94,'original work');
+   INSERT INTO attendance_sessions VALUES(1,11,'2026-12-01');SELECT setval('attendance_sessions_id_seq',1);
+   INSERT INTO attendance_records VALUES(200,1,'student@test','Late','Original note'),(201,1,'other@test','Present','');
+   INSERT INTO student_report_comments VALUES(300,11,2,'Comment one','Comment two');
+   INSERT INTO student_report_cards VALUES(400,11,2,'{"course":"CTS 10A","mark":94}');
+   INSERT INTO course_schedule_settings VALUES(11,'semester1'),(12,'semester1');`);
+  const app=express();app.use(express.json());app.use('/transfer',createStudentTransferRouter(pool,async()=>{}));
+  server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
+  async function call(suffix,body,role='admin'){
+   const token=jwt.sign({id:role==='admin'?1:3,role},process.env.JWT_SECRET||'super-lms-development-secret-change-before-production');
+   const r=await fetch(`http://127.0.0.1:${server.address().port}/transfer`+suffix,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(body)});return {status:r.status,body:await r.json()};
+  }
+  const input={studentId:2,sourceId:11,targetId:12};
+  assert.equal((await call('/preview',input,'teacher')).status,403);
+  assert.equal((await call('/preview',{...input,targetId:13})).status,409);
+  await pool.query('INSERT INTO class_enrollments VALUES(12,2)');
+  assert.equal((await call('/preview',input)).status,409);
+  await pool.query('DELETE FROM class_enrollments WHERE class_id=12 AND student_user_id=2');
+  await pool.query('UPDATE courses SET is_live=FALSE WHERE id=12');
+  assert.equal((await call('/preview',input)).status,409);
+  await pool.query('UPDATE courses SET is_live=TRUE WHERE id=12');
+  await pool.query("UPDATE course_schedule_settings SET semester='semester2' WHERE course_id=12");
+  assert.match((await call('/preview',input)).body.blockers[0],/semester/);
+  await pool.query("UPDATE course_schedule_settings SET semester='semester1' WHERE course_id=12");
+  let p=await call('/preview',input);assert.equal(p.status,200);assert.equal(p.body.attendanceCount,1);assert.equal(p.body.sharedSubmissions,1);assert.deepEqual(p.body.blockers,[]);assert.equal(p.body.snapshot,undefined);
+  await pool.query("UPDATE attendance_records SET note='Revised note' WHERE id=200");
+  assert.equal((await call('',{...input,token:p.body.token})).status,409);
+  await pool.query("INSERT INTO assignments VALUES(101,'Source only',11,11)");
+  p=await call('/preview',input);assert.equal(p.body.blockers.length,1);assert.equal((await call('',{...input,token:p.body.token})).status,409);
+  await pool.query('DELETE FROM assignments WHERE id=101');
+  await pool.query("INSERT INTO attendance_sessions(course_id,attendance_date) VALUES(12,'2026-12-01'); INSERT INTO attendance_records SELECT 202,id,'student@test','Absent','Target note' FROM attendance_sessions WHERE course_id=12");
+  p=await call('/preview',input);assert.match(p.body.blockers[0],/same date/);assert.equal((await call('',{...input,token:p.body.token})).status,409);
+  await pool.query('DELETE FROM attendance_records WHERE id=202');
+  await pool.query("INSERT INTO student_report_comments VALUES(301,12,2,'Target','')");
+  p=await call('/preview',input);assert.match(p.body.blockers[0],/comments/);await pool.query('DELETE FROM student_report_comments WHERE id=301');
+  const before=(await pool.query('SELECT * FROM submissions')).rows;
+  await ensureTransferAudit(pool);await pool.query('ALTER TABLE student_class_transfers ADD CONSTRAINT forced_failure CHECK (student_user_id<>2)');
+  p=await call('/preview',input);assert.equal((await call('',{...input,token:p.body.token})).status,500);
+  assert.equal((await pool.query('SELECT class_id FROM class_enrollments WHERE student_user_id=2 AND class_id=11')).rowCount,1);
+  assert.equal((await pool.query('SELECT attendance_session_id FROM attendance_records WHERE id=200')).rows[0].attendance_session_id,1);
+  await pool.query('ALTER TABLE student_class_transfers DROP CONSTRAINT forced_failure');
+  p=await call('/preview',input);assert.equal((await call('',{...input,token:p.body.token})).status,200);
+  assert.deepEqual((await pool.query('SELECT * FROM submissions')).rows,before);
+  assert.deepEqual((await pool.query('SELECT class_id FROM class_enrollments WHERE student_user_id=2 ORDER BY class_id')).rows.map(r=>r.class_id),[12,13]);
+  assert.equal((await pool.query('SELECT class_id FROM student_report_comments WHERE id=300')).rows[0].class_id,12);
+  const record=(await pool.query('SELECT r.*,s.course_id FROM attendance_records r JOIN attendance_sessions s ON s.id=r.attendance_session_id WHERE r.id=200')).rows[0];assert.equal(record.course_id,12);assert.equal(record.status,'Late');assert.equal(record.note,'Revised note');
+  assert.equal((await pool.query('SELECT attendance_session_id FROM attendance_records WHERE id=201')).rows[0].attendance_session_id,1);
+  const card=(await pool.query('SELECT * FROM student_report_cards WHERE id=400')).rows[0];assert.equal(card.class_id,12);assert.equal(card.card.course,'CTS 10A');
+  const audit=(await pool.query('SELECT * FROM student_class_transfers')).rows;assert.equal(audit.length,1);assert.equal(audit[0].snapshot.source.title,'CTS 10A');assert.equal(audit[0].snapshot.attendance[0].note,'Revised note');
+  assert.equal((await call('',{...input,token:p.body.token})).status,409);
+ }finally{if(server)await new Promise(resolve=>server.close(resolve));await pool?.end();if(started)pg('pg_ctl',['-D',dir+'/data','-m','immediate','-w','stop']);fs.rmSync(dir,{recursive:true,force:true});}
+});
