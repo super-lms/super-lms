@@ -1,3 +1,4 @@
+import AccountingLateMarkPilot from "../components/AccountingLateMarkPilot.jsx";
 import {AssignmentAttemptLimit} from "../components/AssignmentAttemptSettings.jsx";
 import StudentWorkQueue from "../components/StudentWorkQueue.jsx";
 import { assignmentProgress } from "../services/assignmentProgress.js";
@@ -1778,6 +1779,7 @@ export default function AssignmentsPage() {
                 </div>
               ) : null}
 
+              <AccountingLateMarkPilot key={selectedClassId} classId={selectedClassId}/>
               {selectedClassId && teacherSection === "student-work" && <StudentWorkQueue
                 key={`${selectedClassId}:${isMasterWorkspace}`}
                 courseId={selectedContentClassId}

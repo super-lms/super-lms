@@ -65,7 +65,7 @@ function createHeldSubmissions(pool, deadlines, ensureAttachments, attempts) {
           SELECT $1,h.assignment_id,h.student_email,h.original_name,h.stored_name,$2,h.mime_type,h.size_bytes,h.file_data,h.received_at
           FROM assignment_held_work h WHERE h.id=$3`, [submissionId, `/uploads/${item.stored_name}`, item.id]);
       }
-      await deadlines.record({late:true,due:item.due_at,permission_id:permissionId}, assignmentId, studentId, submissionId, item.method, client);
+      await deadlines.record({late:true,due:item.due_at,permission_id:permissionId,received_at:item.received_at}, assignmentId, studentId, submissionId, item.method, client);
       // Keep the receipt/audit metadata, but don't duplicate file bytes after promotion.
       await client.query('UPDATE assignment_held_work SET approved_at=NOW(),submission_id=$1,file_data=NULL WHERE id=$2', [submissionId, item.id]);
     }

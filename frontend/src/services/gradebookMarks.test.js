@@ -102,3 +102,13 @@ test('SpeedGrader points remain unchanged in Gradebook despite rounded percentag
  assert.equal(getEarnedPoints(assignment,{score:28.57,rubric_selection:{importedChecklistMark:4}}),4);
  assert.equal(getEarnedPoints(assignment,{score:28.57,rubric_selection:{overallScore:28.57}}),3.9998);
 });
+
+
+test('late caps display recorded points while grading retains original earned points', () => {
+  const assignment = { points_possible: 10 };
+  const match = { score: 80, rubric_selection: { pointsEarned: 10, overallScore: 100, latePenalty: { originalPercent: 100, capPercent: 80 } } };
+  assert.equal(getEarnedPoints(assignment, match), 8);
+  assert.equal(getEarnedPoints(assignment, match, { original: true }), 10);
+  assert.equal(getEarnedPoints(assignment, { ...match, score: 100 }), 10);
+  assert.equal(getEarnedPoints(assignment, { ...match, score: 60 }), 6);
+});

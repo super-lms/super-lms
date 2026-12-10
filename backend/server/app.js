@@ -38,7 +38,8 @@ const {
 const { shouldShowCourseForTeacher } = require("./teacherCourseVisibility");
 const { Document, Packer, Paragraph, Table, TableCell, TableRow, WidthType, TextRun } = require("docx");
 
-const submissionDeadlines = require('./submissionDeadline').createSubmissionDeadline(pool);
+const lateMarkPilot = require('./lateMarkPilot').createLateMarkPilot(pool);
+const submissionDeadlines = require('./submissionDeadline').createSubmissionDeadline(pool, lateMarkPilot);
 const app = express();
 const port = 3000;
 let databaseServiceStatus = {
@@ -89,7 +90,8 @@ const assignmentAttempts = require('./assignmentAttempts').createAssignmentAttem
 const {parseLimit:parseAssignmentAttemptLimit} = require('./assignmentAttempts');
 const heldSubmissions = require('./heldSubmissions').createHeldSubmissions(pool, submissionDeadlines, ensureSubmissionAttachmentsTable, assignmentAttempts);
 app.use('/api/assignments',require('./routes/assignmentAttemptRoutes').createAssignmentAttemptRouter(pool,assignmentAttempts));
-app.use('/api/assignments',require('./routes/lateSubmissionRoutes').createLateSubmissionRouter(pool,submissionDeadlines,heldSubmissions));
+app.use('/api',require('./routes/lateMarkPilotRoutes').createLateMarkPilotRouter(pool,lateMarkPilot));
+app.use('/api/assignments',require('./routes/lateSubmissionRoutes').createLateSubmissionRouter(pool,submissionDeadlines,heldSubmissions,lateMarkPilot));
 app.use('/api/assignments',require('./routes/readAloudRoutes').createReadAloudRouter(pool,submissionDeadlines,{studentHasLiveCourseAccess,assignmentIsAvailableToStudents}));
 app.use('/api/stock-game',require('./routes/stockGameRoutes').createStockGameRouter(pool));
 app.use('/api/fitness',require('./routes/fitnessRoutes').createFitnessRouter(pool));
@@ -8362,7 +8364,8 @@ app.post("/api/assignments/:assignmentId/kdu-scores", authenticateJWT, requireRo
       submission: result.rows[0],
       rubric_selection: rubricSelection,
       weighted_score: Number(Number(weightedScore || 0).toFixed(2)),
-      percent_score: percentScore,
+      percent_score: result.rows[0]?.score ?? percentScore,
+      original_percent_score: percentScore,
     });
   } catch (err) {
     console.error("POST /api/assignments/:assignmentId/kdu-scores failed:", err);

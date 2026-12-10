@@ -387,7 +387,12 @@ export default function GradebookPage() {
     const studentIndex = spreadsheetStudents.findIndex((item) => item.student_email === student.student_email);
     const nextStudent = spreadsheetStudents[studentIndex + 1];
     const nextKey = nextStudent ? getDraftKey(nextStudent.student_email, assignment.id) : null;
-    const rawMark = spreadsheetMarkDrafts[key] ?? getEarnedPoints(assignment, match);
+    // Preserve the earned mark on unchanged saves; the displayed points include the cap.
+    const displayedMark = getEarnedPoints(assignment, match);
+    const draft = spreadsheetMarkDrafts[key];
+    const rawMark = match?.rubric_selection?.latePenalty && (draft === undefined || String(draft) === String(displayedMark))
+      ? getEarnedPoints(assignment, match, { original: true })
+      : draft ?? displayedMark;
     const excused = isExcusedEntry(rawMark);
     let percentage;
     try {
@@ -1425,6 +1430,7 @@ export default function GradebookPage() {
                                   aria-label={`${student.student_name} mark for ${assignment.title || "assignment"}, out of ${getPointsPossible(assignment)}` }
                                 />
                                 <span>/ {getPointsPossible(assignment)}</span>
+                                {match?.rubric_selection?.latePenalty && <small title="The displayed mark includes the late cap. SpeedGrader shows the original earned mark.">{match.rubric_selection.latePenalty.waived ? 'Late penalty waived' : `Late max ${match.rubric_selection.latePenalty.capPercent}%`}</small>}
                                 <select
                                   aria-label={`${student.student_name} assessment status for ${assignment.title || "assignment"}`}
                                   value={isExcusedEntry(spreadsheetMarkDrafts[markKey] ?? getEarnedPoints(assignment, match)) ? "EX" : "score"}

@@ -1,3 +1,4 @@
+import {LateMarkSummary} from "../components/LateMarkSummary.jsx";
 import { isTeacherRubricAssignment, usesManualScoreEntry, teacherScorePayload } from "../services/assignmentScoringMode.js";
 import { loadStudentWorkReports, nextUngradedAssignment } from "../services/studentWorkQueue.js";
 import StudentWorkQueue from "../components/StudentWorkQueue.jsx";
@@ -353,7 +354,7 @@ export default function AssignmentSpeedGradingPage() {
   function changeGradingSection(nextSectionId) {
     const saved = selectedRow?.rubric_selection || {};
     const savedOverall = saved.overallScore ?? saved.overall_score ?? selectedRow?.score ?? "";
-    const savedPoints = savedOverall === "" ? "" : String(getEarnedPoints(assignment, { ...selectedRow, score: savedOverall }));
+    const savedPoints = savedOverall === "" ? "" : String(getEarnedPoints(assignment, { ...selectedRow, score: savedOverall }, { original: true }));
     const hasUnsavedChanges = selectedRow && (
       excusedDraft !== (saved.excused === true) || notSubmittedDraft !== (saved.notSubmitted === true) ||
       doScore !== String(saved.DO ?? saved.doScore ?? saved.do_score ?? "") ||
@@ -809,13 +810,14 @@ export default function AssignmentSpeedGradingPage() {
     setUnderstandScore(String(nextUnderstandScore));
 
     const savedOverallScore =
+      rubricSelection.latePenalty?.originalPercent ??
       rubricSelection.overallScore ??
       rubricSelection.overall_score ??
       row?.score ??
       "";
 
     setOverallScore(savedOverallScore === null || savedOverallScore === undefined ? "" : String(savedOverallScore));
-    const earnedPoints = getEarnedPoints(assignment, { ...row, score: savedOverallScore });
+    const earnedPoints = getEarnedPoints(assignment, { ...row, score: savedOverallScore }, { original: true });
     setPointsEarned(
       savedOverallScore === "" || savedOverallScore === null || savedOverallScore === undefined
         ? ""
@@ -2330,6 +2332,7 @@ export default function AssignmentSpeedGradingPage() {
                   </div>
 
                   <div style={{ marginBottom: "14px", fontSize: "1rem" }}>
+                    <LateMarkSummary data={selectedRow.rubric_selection?.latePenalty}/>
                     <strong>Existing Score:</strong> {selectedRow.rubric_selection?.excused ? "EX — Excused" : selectedRow.score ?? "—"}
                   </div>
 

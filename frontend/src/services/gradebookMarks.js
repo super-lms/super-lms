@@ -11,10 +11,13 @@ export function getPointsPossible(assignment) {
   return Number.isFinite(total) && total > 0 ? total : 100;
 }
 
-export function getEarnedPoints(assignment, match) {
+export function getEarnedPoints(assignment, match, { original = false } = {}) {
   if (isExcusedMark(match)) return "EX";
   if (match?.score === null || match?.score === undefined || match.score === "") return "";
   const rubric = match?.rubric_selection || {};
+  if (rubric.latePenalty && !original) {
+    return Number((Number(match.score) * getPointsPossible(assignment) / 100).toFixed(4));
+  }
   if (rubric.pointsEarned !== null && rubric.pointsEarned !== undefined && rubric.pointsEarned !== "" &&
       Number.isFinite(Number(rubric.pointsEarned))) return Number(rubric.pointsEarned);
   // Checklist imports also retain the teacher's original points.

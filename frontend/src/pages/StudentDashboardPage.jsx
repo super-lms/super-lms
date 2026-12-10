@@ -1,3 +1,4 @@
+import {LateMarkSummary} from "../components/LateMarkSummary.jsx";
 import StudentGradeCalculation from "../components/gradebook/StudentGradeCalculation.jsx";
 import {readableFile} from "../services/documentReader.js"
 import {StudentWhatIfControls, StudentWhatIfScore} from "../components/student/StudentWhatIfGrades.jsx"
@@ -356,6 +357,8 @@ export function SubmissionEditor({
           <div>{existingScore === null || existingScore === undefined ? "Not graded" : existingScore}</div>
         </DetailCard>
       </div>
+
+      <LateMarkSummary data={submissionState?.submission?.rubric_selection?.latePenalty}/>
 
       {assignment?.submission_required !== false && attemptSettings && <NoticeBox>Submission attempts used or in progress: {attemptSettings.used} of {attemptSettings.limit??"Unlimited"}. {attemptsLocked?"Ask your teacher for an extra attempt before changing this submission.":"Attach all your files, then use Save Submission to finish this attempt."}</NoticeBox>}
 
