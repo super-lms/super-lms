@@ -61,8 +61,10 @@ async function executeTransfer(db, values, token, adminId, mapping = {}) {
   if (!token || token !== p.token) throw fail('Records changed since the preview. Preview the transfer again.');
   const mappedRecords=await applyAssignmentMapping(db,p.snapshot.assignmentPlan,targetId);
   for (const record of p.snapshot.attendance.filter(r=>r.course_id===sourceId)) {
-    const session = (await db.query(`INSERT INTO attendance_sessions(course_id,attendance_date) VALUES($1,$2::date)
-      ON CONFLICT(course_id,attendance_date) DO UPDATE SET course_id=EXCLUDED.course_id RETURNING id`,[targetId,record.attendance_date])).rows[0];
+    // Older school databases do not have a unique course/date constraint.
+    // Course locks plus the serializable transfer protect session creation.
+    let session = (await db.query(`SELECT id FROM attendance_sessions WHERE course_id=$1 AND attendance_date=$2::date ORDER BY id LIMIT 1 FOR UPDATE`,[targetId,record.attendance_date])).rows[0];
+    if (!session) session = (await db.query(`INSERT INTO attendance_sessions(course_id,attendance_date) VALUES($1,$2::date) RETURNING id`,[targetId,record.attendance_date])).rows[0];
     await db.query('UPDATE attendance_records SET attendance_session_id=$1 WHERE id=$2',[session.id,record.id]);
   }
   await db.query('UPDATE student_report_comments SET class_id=$1 WHERE student_user_id=$2 AND class_id=$3',[targetId,studentId,sourceId]);

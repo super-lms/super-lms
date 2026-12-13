@@ -59,6 +59,8 @@ test('transactional admin transfers preserve work and refuse conflicts',{skip:!b
   await pool.query('DELETE FROM attendance_records WHERE id=202');
   await pool.query("INSERT INTO student_report_comments VALUES(301,12,2,'Target','')");
   p=await call('/preview',input);assert.match(p.body.blockers[0],/comments/);await pool.query('DELETE FROM student_report_comments WHERE id=301');
+  // Reproduce production's older attendance schema without a course/date unique key.
+  await pool.query('ALTER TABLE attendance_sessions DROP CONSTRAINT attendance_sessions_course_id_attendance_date_key');
   const before=(await pool.query('SELECT * FROM submissions')).rows;
   await ensureTransferAudit(pool);await pool.query('ALTER TABLE student_class_transfers ADD CONSTRAINT forced_failure CHECK (student_user_id<>2)');
   p=await call('/preview',input);assert.equal((await call('',{...input,token:p.body.token})).status,500);
@@ -71,6 +73,7 @@ test('transactional admin transfers preserve work and refuse conflicts',{skip:!b
   assert.equal((await pool.query('SELECT class_id FROM student_report_comments WHERE id=300')).rows[0].class_id,12);
   const record=(await pool.query('SELECT r.*,s.course_id FROM attendance_records r JOIN attendance_sessions s ON s.id=r.attendance_session_id WHERE r.id=200')).rows[0];assert.equal(record.course_id,12);assert.equal(record.status,'Late');assert.equal(record.note,'Revised note');
   assert.equal((await pool.query('SELECT attendance_session_id FROM attendance_records WHERE id=201')).rows[0].attendance_session_id,1);
+  assert.equal((await pool.query("SELECT COUNT(*) AS count FROM attendance_sessions WHERE course_id=12 AND attendance_date='2026-12-01'")).rows[0].count,'1');
   const card=(await pool.query('SELECT * FROM student_report_cards WHERE id=400')).rows[0];assert.equal(card.class_id,12);assert.equal(card.card.course,'CTS 10A');
   const audit=(await pool.query('SELECT * FROM student_class_transfers')).rows;assert.equal(audit.length,1);assert.equal(audit[0].snapshot.source.title,'CTS 10A');assert.equal(audit[0].snapshot.attendance[0].note,'Revised note');
   assert.equal((await call('',{...input,token:p.body.token})).status,409);
@@ -80,6 +83,7 @@ test('transactional admin transfers preserve work and refuse conflicts',{skip:!b
     INSERT INTO assignments(id,title,class_id,cohort_id) VALUES(101,'Practice',11,11),(102,'Practice',11,12),(103,'Teacher marks later',11,12),(104,'Excused work',11,11),(105,'Excused work',11,12);
     INSERT INTO submissions(id,student_id,student_email,assignment_id,score,content,rubric_selection) VALUES(1001,4,'other@test',101,0,'Original response','{"overallScore":0}'),(1002,4,'other@test',104,NULL,'Excused response','{"excused":true}');
     INSERT INTO submission_attachments(submission_id,assignment_id,original_name,file_data) VALUES(1001,101,'work.txt',decode('616263','hex'));`);
+  await pool.query("INSERT INTO attendance_sessions(course_id,attendance_date) VALUES(11,'2026-12-02'); INSERT INTO attendance_records SELECT 205,id,'other@test','Present','Keep second day' FROM attendance_sessions WHERE course_id=11 AND attendance_date='2026-12-02'");
   const mappedInput={studentId:4,sourceId:11,targetId:12},mapping={101:102,104:105};
   p=await call('/preview',mappedInput);assert.equal(p.body.assignmentMatches.length,2);assert.equal(p.body.blockers.length,0);assert.ok(p.body.assignmentMatches.every(m=>m.automatic));
   await pool.query("INSERT INTO assignments(id,title,class_id,cohort_id) VALUES(106,'Practice',11,12)");
@@ -95,7 +99,8 @@ test('transactional admin transfers preserve work and refuse conflicts',{skip:!b
   assert.equal((await pool.query('SELECT assignment_id FROM submissions WHERE id=1001')).rows[0].assignment_id,101);
   assert.equal((await pool.query('SELECT assignment_id FROM submission_attachments WHERE submission_id=1001')).rows[0].assignment_id,101);
   await pool.query('DROP TRIGGER reject_transfer ON student_class_transfers');p=await call('/preview',{...mappedInput,mapping});
-  const done=await call('',{...mappedInput,mapping,token:p.body.token});assert.equal(done.status,200);assert.equal(done.body.mappedRecords,2);
+  const done=await call('',{...mappedInput,mapping,token:p.body.token});assert.equal(done.status,200);assert.equal(done.body.mappedRecords,2);assert.equal(done.body.attendanceCount,2);
+  assert.equal((await pool.query("SELECT COUNT(*) AS count FROM attendance_sessions WHERE course_id=12 AND attendance_date='2026-12-02'")).rows[0].count,'1');
   const carried=(await pool.query('SELECT * FROM submissions WHERE id=1001')).rows[0];assert.equal(carried.assignment_id,102);assert.equal(Number(carried.score),0);assert.equal(carried.content,'Original response');assert.equal(carried.rubric_selection.transferredFrom.assignmentId,101);
   assert.equal((await pool.query('SELECT rubric_selection FROM submissions WHERE id=1002')).rows[0].rubric_selection.excused,true);
   assert.equal((await pool.query('SELECT assignment_id FROM submission_attachments WHERE submission_id=1001')).rows[0].assignment_id,102);
