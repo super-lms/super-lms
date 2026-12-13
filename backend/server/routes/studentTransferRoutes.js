@@ -1,3 +1,4 @@
+const {assignmentMapping,applyAssignmentMapping}=require('../transferAssignmentMapping');
 const express = require('express');
 const crypto = require('node:crypto');
 const { authenticateJWT, requireRole } = require('../../middleware/auth');
@@ -14,7 +15,7 @@ async function ensureTransferAudit(db) {
     transferred_by INTEGER NOT NULL REFERENCES users(id), transferred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     snapshot JSONB NOT NULL)`);
 }
-async function previewTransfer(db, values) {
+async function previewTransfer(db, values, mapping = {}) {
   const [studentId, sourceId, targetId] = values;
   const student = (await db.query('SELECT id,name,email,role FROM users WHERE id=$1', [studentId])).rows[0];
   if (!student || student.role !== 'student') throw fail('Student account not found.', 404);
@@ -27,8 +28,9 @@ async function previewTransfer(db, values) {
   if (!enrollment.some(e => e.class_id === sourceId)) throw fail('Student is no longer enrolled in the source class. Refresh the roster.');
   if (enrollment.some(e => e.class_id === targetId)) throw fail('Student is already enrolled in the destination. Resolve duplicate enrolment first.');
   const blockers = [];
-  const assignments = (await db.query('SELECT id,title,cohort_id FROM assignments WHERE cohort_id=ANY($1::int[]) ORDER BY id', [[sourceId,targetId]])).rows;
-  if (assignments.some(a => a.cohort_id === sourceId)) blockers.push('The source has class-only assignments. Share or map those assignments before transfer so work and marks remain visible.');
+  const assignments = (await db.query('SELECT * FROM assignments WHERE class_id=$2 AND (cohort_id=ANY($1::int[]) OR cohort_id IS NULL) ORDER BY id', [[sourceId,targetId],source.master_course_id||source.id])).rows;
+  const assignmentPlan=await assignmentMapping(db,assignments,student,sourceId,targetId,mapping);
+  blockers.push(...assignmentPlan.blockers);
   const attendance = (await db.query(`SELECT r.*,s.course_id,TO_CHAR(s.attendance_date,'YYYY-MM-DD') AS attendance_date
     FROM attendance_records r JOIN attendance_sessions s ON s.id=r.attendance_session_id
     WHERE s.course_id=ANY($1::int[]) AND LOWER(BTRIM(r.student_email))=LOWER(BTRIM($2)) ORDER BY s.course_id,s.attendance_date,r.id`, [[sourceId,targetId],student.email])).rows;
@@ -46,17 +48,18 @@ async function previewTransfer(db, values) {
   if (sourceSemester && targetSemester && sourceSemester!=='unassigned' && targetSemester!=='unassigned' && sourceSemester!==targetSemester) blockers.push('These classes have different semester settings. Correct the schedule before transfer.');
   const sharedSubmissions = Number((await db.query(`SELECT COUNT(*) AS count FROM submissions WHERE assignment_id IN (SELECT id FROM assignments WHERE class_id=$1 AND cohort_id IS NULL)
     AND (student_id=$2 OR (student_id IS NULL AND LOWER(BTRIM(student_email))=LOWER(BTRIM($3))))`,[source.master_course_id||source.id,studentId,student.email])).rows[0].count);
-  const snapshot = { student,source,target,enrollment,assignments,attendance,comments,reportCards,schedules };
+  const snapshot = { student,source,target,enrollment,assignments,attendance,comments,reportCards,schedules,assignmentPlan };
   const token = crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
-  return { student,source,target,blockers,token,sharedSubmissions,attendanceCount:sourceAttendance.length,commentCount:comments.filter(r=>r.class_id===sourceId).length,reportCardCount:reportCards.filter(r=>r.class_id===sourceId).length,newClassAssignments:assignments.filter(a=>a.cohort_id===targetId).length,snapshot };
+  return { assignmentMatches:assignmentPlan.matches,assignmentTargets:assignmentPlan.targets,student,source,target,blockers,token,sharedSubmissions,attendanceCount:sourceAttendance.length,commentCount:comments.filter(r=>r.class_id===sourceId).length,reportCardCount:reportCards.filter(r=>r.class_id===sourceId).length,newClassAssignments:assignments.filter(a=>a.cohort_id===targetId).length,snapshot };
 }
-async function executeTransfer(db, values, token, adminId) {
+async function executeTransfer(db, values, token, adminId, mapping = {}) {
   const [studentId,sourceId,targetId] = values;
   await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[studentId]);
   await db.query('SELECT id FROM courses WHERE id=ANY($1::int[]) ORDER BY id FOR UPDATE',[[sourceId,targetId]]);
-  const p = await previewTransfer(db,values);
+  const p = await previewTransfer(db,values,mapping);
   if (p.blockers.length) throw fail(p.blockers.join(' '));
   if (!token || token !== p.token) throw fail('Records changed since the preview. Preview the transfer again.');
+  const mappedRecords=await applyAssignmentMapping(db,p.snapshot.assignmentPlan,targetId);
   for (const record of p.snapshot.attendance.filter(r=>r.course_id===sourceId)) {
     const session = (await db.query(`INSERT INTO attendance_sessions(course_id,attendance_date) VALUES($1,$2::date)
       ON CONFLICT(course_id,attendance_date) DO UPDATE SET course_id=EXCLUDED.course_id RETURNING id`,[targetId,record.attendance_date])).rows[0];
@@ -69,7 +72,7 @@ async function executeTransfer(db, values, token, adminId) {
   await db.query('DELETE FROM class_enrollments WHERE class_id=$1 AND student_user_id=$2',[sourceId,studentId]);
   const audit = (await db.query(`INSERT INTO student_class_transfers(student_user_id,source_class_id,target_class_id,transferred_by,snapshot)
     VALUES($1,$2,$3,$4,$5::jsonb) RETURNING id`,[studentId,sourceId,targetId,adminId,JSON.stringify(p.snapshot)])).rows[0];
-  return { id:audit.id, message:`${p.student.name || p.student.email} transferred from ${p.source.title} to ${p.target.title}.`,attendanceCount:p.attendanceCount };
+  return { mappedRecords,id:audit.id, message:`${p.student.name || p.student.email} transferred from ${p.source.title} to ${p.target.title}.`,attendanceCount:p.attendanceCount };
 }
 function createStudentTransferRouter(pool, ensureTables) {
   const router = express.Router();
@@ -81,7 +84,7 @@ function createStudentTransferRouter(pool, ensureTables) {
       await ensureTables(); await ensureTransferAudit(pool);
       db=await pool.connect();
       await db.query(execute ? 'BEGIN ISOLATION LEVEL SERIALIZABLE' : 'BEGIN ISOLATION LEVEL REPEATABLE READ');
-      const result=execute ? await executeTransfer(db,values,req.body.token,req.user.id) : await previewTransfer(db,values);
+      const result=execute ? await executeTransfer(db,values,req.body.token,req.user.id,req.body.mapping) : await previewTransfer(db,values,req.body.mapping);
       await db.query('COMMIT');
       const {snapshot,...publicResult}=result;
       res.json(publicResult);

@@ -51,9 +51,9 @@ test('transactional admin transfers preserve work and refuse conflicts',{skip:!b
   let p=await call('/preview',input);assert.equal(p.status,200);assert.equal(p.body.attendanceCount,1);assert.equal(p.body.sharedSubmissions,1);assert.deepEqual(p.body.blockers,[]);assert.equal(p.body.snapshot,undefined);
   await pool.query("UPDATE attendance_records SET note='Revised note' WHERE id=200");
   assert.equal((await call('',{...input,token:p.body.token})).status,409);
-  await pool.query("INSERT INTO assignments VALUES(101,'Source only',11,11)");
+  await pool.query("INSERT INTO assignments VALUES(101,'Source only',11,11); INSERT INTO submissions VALUES(1001,2,'student@test',101,0,'Preserve zero')");
   p=await call('/preview',input);assert.equal(p.body.blockers.length,1);assert.equal((await call('',{...input,token:p.body.token})).status,409);
-  await pool.query('DELETE FROM assignments WHERE id=101');
+  await pool.query('DELETE FROM submissions WHERE id=1001; DELETE FROM assignments WHERE id=101');
   await pool.query("INSERT INTO attendance_sessions(course_id,attendance_date) VALUES(12,'2026-12-01'); INSERT INTO attendance_records SELECT 202,id,'student@test','Absent','Target note' FROM attendance_sessions WHERE course_id=12");
   p=await call('/preview',input);assert.match(p.body.blockers[0],/same date/);assert.equal((await call('',{...input,token:p.body.token})).status,409);
   await pool.query('DELETE FROM attendance_records WHERE id=202');
@@ -74,5 +74,31 @@ test('transactional admin transfers preserve work and refuse conflicts',{skip:!b
   const card=(await pool.query('SELECT * FROM student_report_cards WHERE id=400')).rows[0];assert.equal(card.class_id,12);assert.equal(card.card.course,'CTS 10A');
   const audit=(await pool.query('SELECT * FROM student_class_transfers')).rows;assert.equal(audit.length,1);assert.equal(audit[0].snapshot.source.title,'CTS 10A');assert.equal(audit[0].snapshot.attendance[0].note,'Revised note');
   assert.equal((await call('',{...input,token:p.body.token})).status,409);
+
+  await pool.query(`ALTER TABLE submissions ADD COLUMN rubric_selection JSONB; ALTER TABLE assignments ADD COLUMN points_possible NUMERIC DEFAULT 10;
+    CREATE TABLE submission_attachments(id SERIAL PRIMARY KEY,submission_id INTEGER REFERENCES submissions(id),assignment_id INTEGER,original_name TEXT,file_data BYTEA);
+    INSERT INTO assignments(id,title,class_id,cohort_id) VALUES(101,'Practice',11,11),(102,'Practice',11,12),(103,'Teacher marks later',11,12),(104,'Excused work',11,11),(105,'Excused work',11,12);
+    INSERT INTO submissions(id,student_id,student_email,assignment_id,score,content,rubric_selection) VALUES(1001,4,'other@test',101,0,'Original response','{"overallScore":0}'),(1002,4,'other@test',104,NULL,'Excused response','{"excused":true}');
+    INSERT INTO submission_attachments(submission_id,assignment_id,original_name,file_data) VALUES(1001,101,'work.txt',decode('616263','hex'));`);
+  const mappedInput={studentId:4,sourceId:11,targetId:12},mapping={101:102,104:105};
+  p=await call('/preview',mappedInput);assert.equal(p.body.assignmentMatches.length,2);assert.equal(p.body.blockers.length,0);assert.ok(p.body.assignmentMatches.every(m=>m.automatic));
+  await pool.query("INSERT INTO assignments(id,title,class_id,cohort_id) VALUES(106,'Practice',11,12)");
+  const ambiguous=await call('/preview',mappedInput);assert.ok(ambiguous.body.blockers.some(b=>b.includes('Match Practice')));
+  await pool.query('DELETE FROM assignments WHERE id=106');
+  p=await call('/preview',{...mappedInput,mapping});assert.deepEqual(p.body.blockers,[]);
+  assert.equal((await call('',{...mappedInput,mapping:{101:103,104:105},token:p.body.token})).status,409);
+  await pool.query("INSERT INTO submissions(id,student_id,student_email,assignment_id,score) VALUES(1003,4,'other@test',102,60)");
+  assert.ok((await call('/preview',{...mappedInput,mapping})).body.blockers.some(b=>b.includes('already has')));
+  await pool.query('DELETE FROM submissions WHERE id=1003');p=await call('/preview',{...mappedInput,mapping});
+  await pool.query("CREATE FUNCTION reject_transfer() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test rollback'; END $$;CREATE TRIGGER reject_transfer BEFORE INSERT ON student_class_transfers FOR EACH ROW EXECUTE FUNCTION reject_transfer()");
+  assert.equal((await call('',{...mappedInput,mapping,token:p.body.token})).status,500);
+  assert.equal((await pool.query('SELECT assignment_id FROM submissions WHERE id=1001')).rows[0].assignment_id,101);
+  assert.equal((await pool.query('SELECT assignment_id FROM submission_attachments WHERE submission_id=1001')).rows[0].assignment_id,101);
+  await pool.query('DROP TRIGGER reject_transfer ON student_class_transfers');p=await call('/preview',{...mappedInput,mapping});
+  const done=await call('',{...mappedInput,mapping,token:p.body.token});assert.equal(done.status,200);assert.equal(done.body.mappedRecords,2);
+  const carried=(await pool.query('SELECT * FROM submissions WHERE id=1001')).rows[0];assert.equal(carried.assignment_id,102);assert.equal(Number(carried.score),0);assert.equal(carried.content,'Original response');assert.equal(carried.rubric_selection.transferredFrom.assignmentId,101);
+  assert.equal((await pool.query('SELECT rubric_selection FROM submissions WHERE id=1002')).rows[0].rubric_selection.excused,true);
+  assert.equal((await pool.query('SELECT assignment_id FROM submission_attachments WHERE submission_id=1001')).rows[0].assignment_id,102);
+  assert.equal((await pool.query('SELECT id FROM submissions WHERE assignment_id=103')).rowCount,0);
  }finally{if(server)await new Promise(resolve=>server.close(resolve));await pool?.end();if(started)pg('pg_ctl',['-D',dir+'/data','-m','immediate','-w','stop']);fs.rmSync(dir,{recursive:true,force:true});}
 });
