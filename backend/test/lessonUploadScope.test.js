@@ -1,0 +1,6 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');
+const source=fs.readFileSync(require.resolve('../server/app.js'),'utf8');const fn=source.slice(source.indexOf('async function lessonUploadSection('),source.indexOf('async function ensureCourseResourcesTable()'));
+const scope=vm.runInNewContext(`(${fn.trim()})`,{pool:{query:async(sql,[id])=>({rows:id===10?[{id:10,master_course_id:null}]:id===11?[{id:11,master_course_id:10}]:[{id:20,master_course_id:null}]})},resolveContentCourseId:async()=>10});
+test('section A stays private even when its ID equals the shared content course',async()=>assert.equal(await scope({body:{selected_class_id:10,upload_scope:'class'}},10),10));
+test('section B stays private and only explicit master uploads are shared',async()=>{assert.equal(await scope({body:{selected_class_id:11,upload_scope:'class'}},10),11);assert.equal(await scope({body:{selected_class_id:10,upload_scope:'master'}},10),null)});
+test('missing, unrelated and non-master selections fail closed',async()=>{for(const body of [{},{selected_class_id:20},{selected_class_id:11,upload_scope:'master'}])await assert.rejects(scope({body},10));});

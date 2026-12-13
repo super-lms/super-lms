@@ -2140,11 +2140,27 @@ async function ensureLessonsTables() {
     ALTER COLUMN file_path SET DEFAULT ''
   `);
 
+  await pool.query(`ALTER TABLE lesson_files ADD COLUMN IF NOT EXISTS cohort_id INTEGER REFERENCES courses(id)`);
+
   await pool.query(`
     CREATE INDEX IF NOT EXISTS lesson_files_lesson_id_idx
     ON lesson_files(lesson_id)
   `);
 
+}
+
+async function lessonUploadSection(req, lessonCourseId) {
+  const selected = Number(req.body?.selected_class_id);
+  if (!Number.isInteger(selected) || selected <= 0) throw Object.assign(new Error('Select a class or Master Class before uploading.'), {status:400});
+  const result = await pool.query('SELECT id,master_course_id FROM courses WHERE id=$1', [selected]);
+  const course = result.rows[0];
+  const content = await resolveContentCourseId(lessonCourseId);
+  if (!course || Number(course.master_course_id || course.id) !== Number(content)) throw Object.assign(new Error('The selected class does not belong to this module.'), {status:400});
+  if (req.body?.upload_scope === 'master') {
+    if (Number(course.id) !== Number(content)) throw Object.assign(new Error('Choose Master Class to share resources.'), {status:400});
+    return null;
+  }
+  return Number(course.id);
 }
 
 async function ensureCourseResourcesTable() {
@@ -2537,8 +2553,8 @@ app.get(
       const result = await pool.query(
         `SELECT id, course_id, original_name, mime_type, file_size, created_at,
                 '/course-resources/' || stored_name AS file_path
-         FROM course_resources WHERE course_id = $1 ORDER BY created_at DESC, id DESC`,
-        [courseId]
+         FROM course_resources WHERE course_id = $1 OR course_id=$2 ORDER BY created_at DESC, id DESC`,
+        [courseId, requestedCourseId]
       );
       return res.json({ course_id: courseId, resources: result.rows });
     } catch (err) {
@@ -2639,7 +2655,7 @@ app.get("/api/lessons", authenticateJWT, requireRole("admin", "teacher", "studen
           (
             SELECT JSON_AGG(
               JSON_BUILD_OBJECT(
-                'id', lf.id,
+                'id', lf.id, 'cohort_id', lf.cohort_id,
                 'original_name', lf.original_name,
                 'mime_type', lf.mime_type,
                 'file_size', lf.file_size,
@@ -2649,7 +2665,7 @@ app.get("/api/lessons", authenticateJWT, requireRole("admin", "teacher", "studen
               ORDER BY lf.id ASC
             )
             FROM lesson_files lf
-            WHERE lf.lesson_id = l.id
+            WHERE lf.lesson_id = l.id AND (lf.cohort_id IS NULL OR ${viewerRole === 'student' ? 'EXISTS (SELECT 1 FROM class_enrollments scope_ce WHERE scope_ce.student_user_id=$1 AND scope_ce.class_id=lf.cohort_id)' : viewerRole === 'observer' ? 'EXISTS (SELECT 1 FROM observer_student_links scope_os JOIN class_enrollments scope_ce ON scope_ce.student_user_id=scope_os.student_user_id WHERE scope_os.observer_user_id=$1 AND scope_ce.class_id=lf.cohort_id)' : 'TRUE'})
           ),
           '[]'::json
         ) AS files
@@ -2726,6 +2742,7 @@ app.post(
       });
       if (lessonResult.rows.length === 0) return res.status(404).json({ error: "Lesson not found" });
 
+      const cohortId = await lessonUploadSection(req, lessonResult.rows[0].course_id);
       client = await pool.connect();
       await client.query("BEGIN");
       const savedFiles = [];
@@ -2735,14 +2752,14 @@ app.post(
         const extension = path.extname(String(file.originalname || "")).slice(0, 20);
         const storedName = `${Date.now()}-${crypto.randomUUID()}${extension}`;
         const result = await client.query(
-          `INSERT INTO lesson_files (lesson_id, stored_name, original_name, mime_type, file_size, file_data)
-           VALUES ($1, $2, $3, $4, $5, $6)
+          `INSERT INTO lesson_files (lesson_id, stored_name, original_name, mime_type, file_size, file_data, cohort_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
            RETURNING id, lesson_id, original_name, mime_type, file_size, created_at`,
-          [lessonId, storedName, file.originalname, file.mimetype, file.size, fileData]
+          [lessonId, storedName, file.originalname, file.mimetype, file.size, fileData, cohortId]
         );
         savedFiles.push({ ...result.rows[0], file_path: `/lesson-resources/${storedName}` });
         await saveCourseResource(client, {
-          courseId: contentCourseId, originalName: file.originalname,
+          courseId: cohortId || contentCourseId, originalName: file.originalname,
           mimeType: file.mimetype, fileData, createdBy: req.user?.id,
         });
       }
@@ -2788,17 +2805,18 @@ app.post(
       const lessonResult = await pool.query(`SELECT course_id FROM lessons WHERE id = $1`, [lessonId]);
       if (!lessonResult.rows.length) return res.status(404).json({ error: "Lesson not found" });
       const contentCourseId = await resolveContentCourseId(lessonResult.rows[0].course_id);
+      const cohortId = await lessonUploadSection(req, lessonResult.rows[0].course_id);
       stage = "saving the file in the database";
       client = await pool.connect();
       await client.query("BEGIN");
       const result = await client.query({
-        text: `INSERT INTO lesson_files (lesson_id, stored_name, original_name, mime_type, file_size, file_data, file_path)
-               VALUES ($1, $2, $3, $4, $5, $6, $7)
+        text: `INSERT INTO lesson_files (lesson_id, stored_name, original_name, mime_type, file_size, file_data, file_path, cohort_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                RETURNING id, lesson_id, original_name, mime_type, file_size, created_at`,
-        values: [lessonId, storedName, originalName, mimeType, fileData.length, fileData, `/lesson-resources/${storedName}`],
+        values: [lessonId, storedName, originalName, mimeType, fileData.length, fileData, `/lesson-resources/${storedName}`, cohortId],
         query_timeout: 20000,
       });
-      await saveCourseResource(client, { courseId: contentCourseId, originalName, mimeType, fileData, createdBy: req.user?.id });
+      await saveCourseResource(client, { courseId: cohortId || contentCourseId, originalName, mimeType, fileData, createdBy: req.user?.id });
       await client.query("COMMIT");
 
       return res.status(201).json({
@@ -2827,13 +2845,14 @@ app.post("/api/lesson-files/:lessonId/from-repository", authenticateJWT, require
     const lessonResult = await pool.query(`SELECT course_id FROM lessons WHERE id = $1`, [lessonId]);
     if (!lessonResult.rows.length) return res.status(404).json({ error: "Lesson not found" });
     const courseId = await resolveContentCourseId(lessonResult.rows[0].course_id);
+    const cohortId = await lessonUploadSection(req, lessonResult.rows[0].course_id);
     const storedName = `${Date.now()}-${crypto.randomUUID()}`;
     const result = await pool.query(
-      `INSERT INTO lesson_files (lesson_id, stored_name, original_name, mime_type, file_size, file_data, file_path)
-       SELECT $1, $2, original_name, mime_type, file_size, file_data, $3
-       FROM course_resources WHERE id = $4 AND course_id = $5
+      `INSERT INTO lesson_files (lesson_id, stored_name, original_name, mime_type, file_size, file_data, file_path, cohort_id)
+       SELECT $1, $2, original_name, mime_type, file_size, file_data, $3, $6
+       FROM course_resources WHERE id = $4 AND (course_id = $5 OR course_id = $6)
        RETURNING id, lesson_id, original_name, mime_type, file_size, created_at`,
-      [lessonId, storedName, `/lesson-resources/${storedName}`, resourceId, courseId]
+      [lessonId, storedName, `/lesson-resources/${storedName}`, resourceId, courseId, cohortId]
     );
     if (!result.rows.length) return res.status(404).json({ error: "Repository file not found" });
     return res.status(201).json({ success: true, file: result.rows[0] });
@@ -6317,11 +6336,11 @@ app.get(
                 'file_path', '/lesson-resources/' || lf.stored_name,
                 'created_at', lf.created_at
               ) ORDER BY lf.id ASC)
-               FROM lesson_files lf WHERE lf.lesson_id = l.id),
+               FROM lesson_files lf WHERE lf.lesson_id = l.id AND (lf.cohort_id IS NULL OR lf.cohort_id=$2)),
               '[]'::json
             ) AS files
            FROM lessons l WHERE l.course_id = $1 ORDER BY l.order_index ASC, l.id ASC`,
-          [contentCourseId]
+          [contentCourseId, courseId]
         ),
         pool.query(
           `
@@ -6685,14 +6704,14 @@ app.get("/api/students/:studentEmail/courses/:courseId/dashboard", authenticateJ
             'file_path', '/lesson-resources/' || lf.stored_name,
             'created_at', lf.created_at
           ) ORDER BY lf.id ASC)
-           FROM lesson_files lf WHERE lf.lesson_id = l.id),
+           FROM lesson_files lf WHERE lf.lesson_id = l.id AND (lf.cohort_id IS NULL OR lf.cohort_id=$2)),
           '[]'::json
         ) AS files
       FROM lessons l
       WHERE l.course_id = $1
       ORDER BY l.order_index ASC, l.id ASC
       `,
-      [contentCourseId]
+      [contentCourseId, courseId]
     );
 
     const classResourcesResult = await pool.query(

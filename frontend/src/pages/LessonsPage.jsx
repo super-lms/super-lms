@@ -164,7 +164,9 @@ function LessonsPage() {
         throw new Error(`${file.name} must be 250 MB or smaller`)
       }
       const formData = new FormData()
+      formData.append("upload_scope", requestedView === "master" ? "master" : "class")
       formData.append("files", file)
+      formData.append("selected_class_id", requestedView === "master" ? courseId : (requestedCourseId || courseId))
 
       const controller = new AbortController()
       const timeoutId = window.setTimeout(() => controller.abort(), 900000)
@@ -240,7 +242,7 @@ function LessonsPage() {
         const attachResponse = await authFetch(`${API_BASE}/api/lesson-files/${newLesson.id}/from-repository`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ resource_id: resource.id }),
+          body: JSON.stringify({ resource_id: resource.id, upload_scope: requestedView === "master" ? "master" : "class", selected_class_id: requestedView === "master" ? courseId : (requestedCourseId || courseId) }),
         })
         if (!attachResponse.ok) {
           const data = await attachResponse.json().catch(() => ({}))
@@ -381,9 +383,10 @@ function LessonsPage() {
     return `${(size / (1024 * 1024)).toFixed(1)} MB`
   }
 
+  const scopedLessons = lessons.map(lesson => ({...lesson, files: (lesson.files || []).filter(file => !file.cohort_id || (requestedView !== "master" && String(file.cohort_id) === String(requestedCourseId || courseId)))}))
   const visibleLessons = requestedCourseId
-    ? lessons.filter((lesson) => String(lesson.course_id) === String(requestedCourseId))
-    : lessons
+    ? scopedLessons.filter((lesson) => String(lesson.course_id) === String(requestedCourseId))
+    : scopedLessons
 
   const groupedLessons = visibleLessons.reduce((groups, lesson) => {
     const groupName =
@@ -1132,7 +1135,7 @@ function LessonsPage() {
                 color: "#475569",
               }}
             >
-              Select up to 20 files at once (maximum 250 MB each). All resources will be stored together in this lesson module and shared with linked class sections.
+              Select up to 20 files at once (maximum 250 MB each). Files uploaded in a class stay in that class. Upload through Master Class to share with all linked sections.
             </p>
           </div>
 
@@ -1178,7 +1181,7 @@ function LessonsPage() {
           }
           const response = await authFetch(`${API_BASE}/api/lesson-files/${repositoryPickerTarget}/from-repository`, {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ resource_id: resource.id }),
+            body: JSON.stringify({ resource_id: resource.id, upload_scope: requestedView === "master" ? "master" : "class", selected_class_id: requestedView === "master" ? courseId : (requestedCourseId || courseId) }),
           })
           const data = await response.json().catch(() => ({}))
           if (!response.ok) { setResourceUploadMessage(`Upload failed: ${data.error || "File could not be attached"}`); return }
