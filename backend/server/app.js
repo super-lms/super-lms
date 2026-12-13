@@ -2655,7 +2655,7 @@ app.get("/api/lessons", authenticateJWT, requireRole("admin", "teacher", "studen
           (
             SELECT JSON_AGG(
               JSON_BUILD_OBJECT(
-                'id', lf.id, 'cohort_id', lf.cohort_id,
+                'id', lf.id, 'cohort_id', (to_jsonb(lf)->>'cohort_id')::integer,
                 'original_name', lf.original_name,
                 'mime_type', lf.mime_type,
                 'file_size', lf.file_size,
@@ -2665,7 +2665,7 @@ app.get("/api/lessons", authenticateJWT, requireRole("admin", "teacher", "studen
               ORDER BY lf.id ASC
             )
             FROM lesson_files lf
-            WHERE lf.lesson_id = l.id AND (lf.cohort_id IS NULL OR ${viewerRole === 'student' ? 'EXISTS (SELECT 1 FROM class_enrollments scope_ce WHERE scope_ce.student_user_id=$1 AND scope_ce.class_id=lf.cohort_id)' : viewerRole === 'observer' ? 'EXISTS (SELECT 1 FROM observer_student_links scope_os JOIN class_enrollments scope_ce ON scope_ce.student_user_id=scope_os.student_user_id WHERE scope_os.observer_user_id=$1 AND scope_ce.class_id=lf.cohort_id)' : 'TRUE'})
+            WHERE lf.lesson_id = l.id AND ((to_jsonb(lf)->>'cohort_id')::integer IS NULL OR ${viewerRole === 'student' ? "EXISTS (SELECT 1 FROM class_enrollments scope_ce WHERE scope_ce.student_user_id=$1 AND scope_ce.class_id=(to_jsonb(lf)->>'cohort_id')::integer)" : viewerRole === 'observer' ? "EXISTS (SELECT 1 FROM observer_student_links scope_os JOIN class_enrollments scope_ce ON scope_ce.student_user_id=scope_os.student_user_id WHERE scope_os.observer_user_id=$1 AND scope_ce.class_id=(to_jsonb(lf)->>'cohort_id')::integer)" : 'TRUE'})
           ),
           '[]'::json
         ) AS files
@@ -2730,6 +2730,7 @@ app.post(
     const files = Array.isArray(req.files) ? req.files.slice(0, 20) : [];
     let client;
     try {
+      await ensureLessonsTables();
       const lessonId = Number(req.params.lessonId || 0);
 
       if (!lessonId) return res.status(400).json({ error: "Valid lessonId is required" });
@@ -2784,6 +2785,7 @@ app.post(
     let stage = "validating the file";
     let client;
     try {
+      await ensureLessonsTables();
       const lessonId = Number(req.params.lessonId || 0);
       const originalName = String(req.body?.name || "").trim();
       const mimeType = String(req.body?.type || "application/octet-stream").trim();
@@ -2840,6 +2842,7 @@ app.post(
 
 app.post("/api/lesson-files/:lessonId/from-repository", authenticateJWT, requireRole("admin", "teacher"), async (req, res) => {
   try {
+    await ensureLessonsTables();
     const lessonId = Number(req.params.lessonId || 0);
     const resourceId = Number(req.body?.resource_id || 0);
     const lessonResult = await pool.query(`SELECT course_id FROM lessons WHERE id = $1`, [lessonId]);
@@ -6336,7 +6339,7 @@ app.get(
                 'file_path', '/lesson-resources/' || lf.stored_name,
                 'created_at', lf.created_at
               ) ORDER BY lf.id ASC)
-               FROM lesson_files lf WHERE lf.lesson_id = l.id AND (lf.cohort_id IS NULL OR lf.cohort_id=$2)),
+               FROM lesson_files lf WHERE lf.lesson_id = l.id AND ((to_jsonb(lf)->>'cohort_id')::integer IS NULL OR (to_jsonb(lf)->>'cohort_id')::integer=$2)),
               '[]'::json
             ) AS files
            FROM lessons l WHERE l.course_id = $1 ORDER BY l.order_index ASC, l.id ASC`,
@@ -6704,7 +6707,7 @@ app.get("/api/students/:studentEmail/courses/:courseId/dashboard", authenticateJ
             'file_path', '/lesson-resources/' || lf.stored_name,
             'created_at', lf.created_at
           ) ORDER BY lf.id ASC)
-           FROM lesson_files lf WHERE lf.lesson_id = l.id AND (lf.cohort_id IS NULL OR lf.cohort_id=$2)),
+           FROM lesson_files lf WHERE lf.lesson_id = l.id AND ((to_jsonb(lf)->>'cohort_id')::integer IS NULL OR (to_jsonb(lf)->>'cohort_id')::integer=$2)),
           '[]'::json
         ) AS files
       FROM lessons l

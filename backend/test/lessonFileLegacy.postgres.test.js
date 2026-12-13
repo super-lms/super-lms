@@ -1,0 +1,12 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process'),{Pool}=require('pg');
+const bin=process.env.POSTGRES_TEST_BIN;
+test('live dashboard lesson SQL loads legacy files and filters section files after migration',{skip:!bin},async()=>{
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lesson-legacy-'));let db,started=false;const pg=(c,a)=>{const r=spawnSync(path.join(bin,c),a,{encoding:'utf8'});assert.equal(r.status,0,r.stderr)};
+try{pg('initdb',['-D',dir+'/data','-A','trust','-U','test','--no-locale']);pg('pg_ctl',['-D',dir+'/data','-l',dir+'/log','-o',`-k ${dir} -h '' -p 58449`,'-w','start']);started=true;db=new Pool({host:dir,port:58449,user:'test',database:'postgres'});
+await db.query(`CREATE TABLE lessons(id INTEGER,course_id INTEGER,title TEXT,content TEXT,order_index INTEGER,created_at TIMESTAMP,updated_at TIMESTAMP);CREATE TABLE lesson_files(id INTEGER,lesson_id INTEGER,original_name TEXT,mime_type TEXT,file_size INTEGER,stored_name TEXT,created_at TIMESTAMP);INSERT INTO lessons VALUES(1,10,'Module 3','content',1,NOW(),NOW());INSERT INTO lesson_files VALUES(1,1,'Shared.pdf','application/pdf',10,'shared',NOW());`);
+const source=fs.readFileSync(require.resolve('../server/app.js'),'utf8');const queries=[...source.matchAll(/`\s*(SELECT l\.id, l\.course_id, l\.title, l\.content, l\.order_index, l\.created_at, l\.updated_at,[\s\S]*?ORDER BY l\.order_index ASC, l\.id ASC)\s*`/g)].map(m=>m[1]);assert.equal(queries.length,2,'Exercise both real student dashboard SQL queries');
+for(const sql of queries){const r=await db.query(sql,[10,11]);assert.equal(r.rows.length,1);assert.equal(r.rows[0].files.length,1);assert.equal(r.rows[0].files[0].original_name,'Shared.pdf')}
+await db.query(`ALTER TABLE lesson_files ADD COLUMN cohort_id INTEGER;INSERT INTO lesson_files VALUES(2,1,'A only.pdf','application/pdf',10,'a',NOW(),10),(3,1,'B only.pdf','application/pdf',10,'b',NOW(),11);`);
+for(const sql of queries){assert.deepEqual((await db.query(sql,[10,10])).rows[0].files.map(f=>f.original_name),['Shared.pdf','A only.pdf']);assert.deepEqual((await db.query(sql,[10,11])).rows[0].files.map(f=>f.original_name),['Shared.pdf','B only.pdf'])}
+}finally{await db?.end();if(started)pg('pg_ctl',['-D',dir+'/data','-m','immediate','-w','stop']);fs.rmSync(dir,{recursive:true,force:true})}
+});
