@@ -1,3 +1,4 @@
+import StudentFilePreview from "../components/StudentFilePreview.jsx";
 import { useEffect, useMemo, useRef, useState } from "react"
 import API_BASE from "../apiBase"
 import authFetch from "../services/authFetch"
@@ -942,6 +943,8 @@ function LessonsPage() {
                                 >
                                   {file.original_name}
                                 </a>
+                                {canEditLessonResources && <StudentFilePreview href={`${API_BASE}${file.file_path}`} name={file.original_name} mimeType={file.mime_type} audience={file.cohort_id ? (courses.find(c => String(c.id) === String(file.cohort_id))?.title || 'This class section only') : 'All linked class sections'}/>}
+
 
                                 <div
                                   style={{

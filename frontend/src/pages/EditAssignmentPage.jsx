@@ -1,3 +1,4 @@
+import StudentFilePreview from "../components/StudentFilePreview.jsx";
 import AssignmentAttemptSettings,{AssignmentAttemptLimit} from "../components/AssignmentAttemptSettings.jsx";
 import AssignmentSubmissionSetting from "../components/AssignmentSubmissionSetting";
 import AssignmentDueDate from "../components/AssignmentDueDate.jsx";
@@ -1423,6 +1424,7 @@ export default function EditAssignmentPage() {
                   const href = resource.resource_url?.startsWith("/") ? `${API_BASE}${resource.resource_url}` : resource.resource_url;
                   return <div key={resource.id} style={{ display: "flex", gap: "10px", alignItems: "center", justifyContent: "space-between", padding: "12px", border: "1px solid #e5e7eb", borderRadius: "10px" }}>
                     <a href={href} target="_blank" rel="noreferrer"><strong>{resource.title}</strong> ({resource.resource_type})</a>
+                    <StudentFilePreview href={href} name={resource.title} mimeType={resource.mime_type} published={isPublished} availableFrom={assignmentInstant(availableFrom)} audience={assignment?.cohort_id ? 'Assignment class section only' : 'All sections linked to this assignment'} draft />
                     <EditAssignmentActionButton type="button" onClick={() => deleteAssignmentResource(resource.id)} quiet>Remove</EditAssignmentActionButton>
                   </div>;
                 }) : <div style={{ color: "#6b7280" }}>No resources attached yet.</div>}

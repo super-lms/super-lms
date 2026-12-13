@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {filePreviewAccess} from './studentFilePreview.js';
+test('unpublished files stay hidden before and after the opening time',()=>{assert.equal(filePreviewAccess({published:false},'2026-12-13T10:00').visible,false)});
+test('Beijing opening boundary includes exact opening time, irrespective of due dates',()=>{const settings={published:true,availableFrom:'2026-12-13T02:00:00Z'};assert.equal(filePreviewAccess(settings,'2026-12-13T09:59').visible,false);assert.equal(filePreviewAccess(settings,'2026-12-13T10:00').visible,true);assert.equal(filePreviewAccess(settings,'2027-01-01T10:00').visible,true)});
+test('undated module resources are available and malformed times fail closed',()=>{assert.equal(filePreviewAccess({},'2026-12-13T10:00').visible,true);assert.equal(filePreviewAccess({availableFrom:'bad'},'2026-12-13T10:00').visible,false)});
