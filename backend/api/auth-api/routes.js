@@ -355,6 +355,7 @@ router.post("/login", async (req, res) => {
         role,
         COALESCE(observer_relationship, '') AS observer_relationship,
         password_hash,
+        COALESCE((to_jsonb(users)->>'is_active')::boolean, TRUE) AS is_active,
         COALESCE(must_change_password, false) AS must_change_password
       FROM users
       WHERE LOWER(email) = $1
@@ -405,6 +406,8 @@ router.post("/login", async (req, res) => {
         error: "Invalid email or password",
       });
     }
+
+    if (user.is_active === false) return res.status(403).json({success:false,code:'ACCOUNT_INACTIVE',error:'This account is inactive. Contact the school administrator.'});
 
     const token = jwt.sign(
       {

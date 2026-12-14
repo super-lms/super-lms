@@ -24,6 +24,7 @@ function EditUserDrawer({
     name: "",
     email: "",
     role: "student",
+    is_active: true,
     parent_email: "",
     student_id: "",
   });
@@ -42,6 +43,7 @@ function EditUserDrawer({
       name: getDisplayName(editingUser, ""),
       email: editingUser.email || "",
       role: String(editingUser.role || "student").trim().toLowerCase(),
+      is_active: editingUser.is_active !== false,
       parent_email: editingUser.parent_email || "",
       student_id: editingUser.student_id || "",
     });
@@ -95,6 +97,7 @@ function EditUserDrawer({
           name,
           email,
           role,
+          is_active: formDraft.is_active,
           parent_email: String(formDraft.parent_email || "").trim(),
           student_id: String(formDraft.student_id || "").trim(),
         }),
@@ -278,12 +281,10 @@ function EditUserDrawer({
 
             <div className="form-field">
               <label className="form-label">Status</label>
-              <input
-                type="text"
-                className="form-input"
-                value={getUserStatus(editingUser)}
-                readOnly
-              />
+              <select className="form-input" value={formDraft.is_active ? 'active' : 'inactive'} disabled={savingUser || formDraft.role !== 'student'} onChange={event=>updateFormDraft('is_active',event.target.value === 'active')}>
+                <option value="active">Active</option><option value="inactive">Inactive</option>
+              </select>
+              {formDraft.role === 'student' && <p style={{fontSize:13}}>Inactive stops student access and hides the student from attendance entry lists. Marks, files, enrolments and past attendance are retained. Reactivate to restore access and attendance visibility.</p>}
             </div>
 
             <div className="form-field">

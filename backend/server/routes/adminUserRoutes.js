@@ -3,6 +3,7 @@ const pool = require("../db");
 const { authenticateJWT, requireRole } = require("../../middleware/auth");
 
 const router = express.Router();
+const accountActivity=require('../accountActivity').createAccountActivity(pool);
 
 const ALLOWED_ROLES = new Set([
   "admin",
@@ -51,6 +52,8 @@ router.put("/:userId", authenticateJWT, requireRole("admin"), async (req, res) =
     const role = String(req.body.role || "").trim().toLowerCase();
     const parentEmail = String(req.body.parent_email || "").trim().toLowerCase();
     const studentId = String(req.body.student_id || "").trim();
+    if (Object.hasOwn(req.body,'is_active') && typeof req.body.is_active !== 'boolean') return res.status(400).json({error:'Choose Active or Inactive.'});
+    if (req.body.is_active === false && role !== 'student') return res.status(400).json({error:'Only student accounts can be made inactive here.'});
 
     if (!userId) {
       return res.status(400).json({
@@ -149,6 +152,7 @@ router.put("/:userId", authenticateJWT, requireRole("admin"), async (req, res) =
     const lastName = nameParts.slice(1).join(" ") || "User";
     const fullName = `${firstName} ${lastName}`.trim();
 
+    await accountActivity.ensure();
     const updatedResult = await pool.query(
       `
       UPDATE users
@@ -158,7 +162,8 @@ router.put("/:userId", authenticateJWT, requireRole("admin"), async (req, res) =
           email = $4,
           role = $5,
           parent_email = $6,
-          student_id = $7
+          student_id = $7,
+          is_active = COALESCE($9, is_active)
       WHERE id = $8
       RETURNING
         id,
@@ -169,7 +174,8 @@ router.put("/:userId", authenticateJWT, requireRole("admin"), async (req, res) =
         role,
         parent_email,
         student_id,
-        created_at
+        created_at,
+        is_active
       `,
       [
         fullName,
@@ -180,6 +186,7 @@ router.put("/:userId", authenticateJWT, requireRole("admin"), async (req, res) =
         parentEmail || null,
         studentId || null,
         userId,
+        req.body.is_active ?? null,
       ]
     );
 
@@ -353,6 +360,7 @@ router.delete(
       await client.query("ROLLBACK");
 
       console.error("DELETE /api/users/:userId failed:", error);
+      if(error.code === '23503') return res.status(409).json({success:false,error:'This account has linked school records and cannot be permanently deleted. Set Status to Inactive to stop access and hide the student from attendance while preserving their records.'});
 
       return res.status(500).json({
         success: false,

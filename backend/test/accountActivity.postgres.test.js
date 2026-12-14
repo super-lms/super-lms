@@ -1,0 +1,25 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process'),vm=require('node:vm');const {Pool}=require('pg'),jwt=require('jsonwebtoken'),express=require('express');const {createAccountActivity}=require('../server/accountActivity');
+const bin=process.env.POSTGRES_TEST_BIN;
+test('inactive students disappear from attendance and lose existing access while all historical records survive reactivation',{skip:!bin},async()=>{
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'account-status-'));let db,server,started=false;const pg=(c,a)=>{const r=spawnSync(path.join(bin,c),a,{encoding:'utf8'});assert.equal(r.status,0,r.stderr)};
+try{pg('initdb',['-D',dir+'/data','-A','trust','-U','test','--no-locale']);pg('pg_ctl',['-D',dir+'/data','-l',dir+'/log','-o',`-k ${dir} -h '' -p 58450`,'-w','start']);started=true;db=new Pool({host:dir,port:58450,user:'test',database:'postgres'});
+await db.query(`CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,first_name TEXT,last_name TEXT,email TEXT,role TEXT,parent_email TEXT,student_id TEXT,created_at TIMESTAMP DEFAULT NOW());INSERT INTO users VALUES(1,'Admin','Admin','','admin@test','admin',NULL,NULL,NOW()),(2,'Student','Student','','student@test','student',NULL,'10',NOW()),(3,'Other','Other','','other@test','student',NULL,'11',NOW());CREATE TABLE class_enrollments(class_id INTEGER,student_user_id INTEGER);INSERT INTO class_enrollments VALUES(10,2),(10,3);CREATE TABLE submissions(id INTEGER,student_id INTEGER,score NUMERIC,content TEXT);INSERT INTO submissions VALUES(1,2,85,'Keep work');CREATE TABLE attendance_records(id INTEGER,student_email TEXT,status TEXT);INSERT INTO attendance_records VALUES(1,'student@test','Present');`);
+const source=fs.readFileSync(require.resolve('../server/routes/adminUserRoutes'),'utf8'),mod={exports:{}};vm.runInNewContext(source,{require:name=>name==='../db'?db:require(name.startsWith('.')?require.resolve('../server/routes/'+name):name),module:mod,exports:mod.exports,console});
+const activity=createAccountActivity(db),app=express();app.use(express.json());app.use('/users',mod.exports);app.get('/protected',activity.guard,(req,res)=>res.json({ok:true}));server=await new Promise(r=>{const s=app.listen(0,'127.0.0.1',()=>r(s))});const base=`http://127.0.0.1:${server.address().port}`,token=role=>jwt.sign({id:role==='admin'?1:2,role},process.env.JWT_SECRET||'super-lms-development-secret-change-before-production');
+const request=async(url,role='student',body)=>{const r=await fetch(base+url,{method:body?'PUT':'GET',headers:{Authorization:'Bearer '+token(role),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});return{status:r.status,body:await r.json()}};
+// Legacy schema remains readable without any startup migration.
+assert.equal((await request('/protected')).status,200);
+await db.query("ALTER TABLE users ADD COLUMN observer_relationship TEXT;ALTER TABLE users ADD COLUMN password_hash TEXT;ALTER TABLE users ADD COLUMN must_change_password BOOLEAN");
+const authSource=fs.readFileSync(require.resolve('../api/auth-api/routes.js'),'utf8');const loginSql=authSource.slice(authSource.indexOf('router.post("/login"')).match(/text: `([\s\S]*?)`/)[1];assert.equal((await db.query(loginSql,['student@test'])).rows[0].is_active,true);
+const body={name:'Student',email:'student@test',role:'student',student_id:'10',parent_email:'',is_active:false};
+assert.equal((await request('/users/2','student',body)).status,403);
+assert.equal((await request('/users/2','admin',{...body,is_active:'false'})).status,400);
+const before=(await db.query('SELECT * FROM submissions')).rows,history=(await db.query('SELECT * FROM attendance_records')).rows;
+assert.equal((await request('/users/2','admin',body)).body.user.is_active,false);
+assert.equal((await db.query(loginSql,['student@test'])).rows[0].is_active,false);assert.equal((await request('/protected')).status,403);assert.equal((await request('/protected','admin')).status,200);
+const appSource=fs.readFileSync(require.resolve('../server/app.js'),'utf8');const section=appSource.slice(appSource.indexOf('/* SAVE CLASS ATTENDANCE */'));const roster=section.match(/`\s*(SELECT LOWER\(u.email\) AS student_email[\s\S]*?)`/)[1];assert.deepEqual((await db.query(roster,[10])).rows.map(r=>r.student_email),['other@test']);
+assert.deepEqual((await db.query('SELECT * FROM submissions')).rows,before);assert.deepEqual((await db.query('SELECT * FROM attendance_records')).rows,history);assert.equal((await db.query('SELECT * FROM class_enrollments WHERE student_user_id=2')).rowCount,1);
+assert.equal((await request('/users/2','admin',{...body,is_active:true})).body.user.is_active,true);assert.equal((await request('/protected')).status,200);assert.equal((await db.query(roster,[10])).rows.length,2);
+assert.deepEqual((await db.query('SELECT * FROM attendance_records')).rows,history);
+}finally{if(server)await new Promise(r=>server.close(r));await db?.end();if(started)pg('pg_ctl',['-D',dir+'/data','-m','immediate','-w','stop']);fs.rmSync(dir,{recursive:true,force:true})}
+});

@@ -86,6 +86,7 @@ app.use("/api", (req, res, next) => {
     error: "SUPER LMS detected a database lock and is repairing it automatically. No work has been lost. Please wait about one minute, then try again.",
   });
 });
+app.use('/api', require('./accountActivity').createAccountActivity(pool).guard);
 const assignmentAttempts = require('./assignmentAttempts').createAssignmentAttempts(pool, ensureSubmissionAttachmentsTable);
 const {parseLimit:parseAssignmentAttemptLimit} = require('./assignmentAttempts');
 const heldSubmissions = require('./heldSubmissions').createHeldSubmissions(pool, submissionDeadlines, ensureSubmissionAttachmentsTable, assignmentAttempts);
@@ -11601,6 +11602,7 @@ app.get("/api/users", authenticateJWT, requireRole("admin"), async (req, res) =>
         u.parent_email,
         u.student_id,
         u.created_at,
+        COALESCE((to_jsonb(u)->>'is_active')::boolean, TRUE) AS is_active,
         ms.pen,
         ms.current_grade,
         ms.current_homeform,
@@ -12696,7 +12698,7 @@ app.get("/api/classes/:classId/attendance", authenticateJWT, requireRole("admin"
       LEFT JOIN attendance_records ar
         ON ar.attendance_session_id = ats.id
        AND LOWER(ar.student_email) = LOWER(u.email)
-      WHERE ce.class_id = $1
+      WHERE ce.class_id = $1 AND COALESCE((to_jsonb(u)->>'is_active')::boolean, TRUE)
       ORDER BY
         COALESCE(NULLIF(TRIM(u.first_name), ''), NULLIF(TRIM(u.name), ''), u.email),
         COALESCE(NULLIF(TRIM(u.last_name), ''), ''),
@@ -12786,7 +12788,7 @@ app.post("/api/classes/:classId/attendance", authenticateJWT, requireRole("admin
       FROM class_enrollments ce
       JOIN users u
         ON u.id = ce.student_user_id
-      WHERE ce.class_id = $1
+      WHERE ce.class_id = $1 AND COALESCE((to_jsonb(u)->>'is_active')::boolean, TRUE)
       `,
       [classId]
     );
@@ -12799,7 +12801,7 @@ app.post("/api/classes/:classId/attendance", authenticateJWT, requireRole("admin
 
     if (unenrolledRecord) {
       return res.status(400).json({
-        error: "Attendance can only be saved for students enrolled in this course",
+        error: "Attendance can only be saved for active students enrolled in this course. Refresh attendance if a student was made inactive.",
       });
     }
 
