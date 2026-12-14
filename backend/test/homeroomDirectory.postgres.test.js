@@ -51,6 +51,12 @@ test('combined directory includes accounts absent from master records and saves 
  const owner=await findHomeroomOwner(pool,'home@example.invalid');
  let roster=await loadHomeroomRoster(pool,owner);assert.equal(roster.length,256);assert.equal(roster.filter(r=>r.already_linked).length,26);
  assert.equal(roster.find(r=>r.student_user_id===200).master_student_id,null);assert.equal(roster.filter(r=>r.current_grade==='10').length,100);assert.equal(roster.filter(r=>r.current_grade==='11').length,80);assert.equal(roster.filter(r=>r.current_grade==='12').length,75);
+ // A stale master-directory alias must not hide the current account name.
+ await pool.query("UPDATE users SET name='Alex Zhang Hengyi' WHERE id=1; UPDATE master_students SET display_name='Ethan User' WHERE id=1");
+ const renamed=(await loadHomeroomRoster(pool,owner)).find(r=>r.student_user_id===1);
+ assert.equal(renamed.display_name,'Alex Zhang Hengyi');
+ assert.match(renamed.search_names,/Ethan User/);
+ assert.match(renamed.search_names,/Alex Zhang Hengyi/);
  const academicBefore=(await pool.query('SELECT * FROM submissions ORDER BY id')).rows;
  const accountsBefore=(await pool.query('SELECT id,name,email,role,password_hash FROM users ORDER BY id')).rows;
  const {createHomeroomRosterHandlers}=require('../server/homeroomRosterRoutes');

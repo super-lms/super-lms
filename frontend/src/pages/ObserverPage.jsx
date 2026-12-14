@@ -1,3 +1,4 @@
+import { matchesStudentSearch } from '../services/studentDirectorySearch.js'
 import StudentTimetableLookup from "../components/StudentTimetableLookup.jsx";
 import HomeroomGradebook from "../components/HomeroomGradebook.jsx";
 import ObserverSpreadsheetGradebook from "../components/ObserverSpreadsheetGradebook.jsx"
@@ -338,6 +339,7 @@ export default function ObserverPage() {
           student_name: student.student_name || email,
           student_email: email,
           student_id: student.student_id || "",
+          search_names: student.search_names || "",
           in_homeroom: student.in_homeroom !== false,
         })
       }
@@ -349,7 +351,7 @@ export default function ObserverPage() {
   }, [observerData.students])
 
   const linkedStudents = uniqueStudents.filter(student=>student.in_homeroom)
-  const listedStudents = uniqueStudents.filter(student=>(studentListScope==='all'||student.in_homeroom)&&`${student.student_name} ${student.student_email} ${student.student_id}`.toLowerCase().includes(studentSearch.toLowerCase()))
+  const listedStudents = uniqueStudents.filter(student=>(studentListScope==='all'||student.in_homeroom)&&matchesStudentSearch(student, studentSearch))
 
   const selectedStudent = useMemo(() => {
     return uniqueStudents.find((student) => student.student_email === selectedStudentEmail) || null
@@ -564,19 +566,7 @@ export default function ObserverPage() {
 
     if (!query) return homeroomRoster
 
-    return homeroomRoster.filter((student) => {
-      const searchable = [
-        student.display_name,
-        student.student_email,
-        student.student_id,
-        student.pen,
-        student.current_homeform,
-      ]
-        .join(" ")
-        .toLowerCase()
-
-      return searchable.includes(query)
-    })
+    return homeroomRoster.filter((student) => matchesStudentSearch(student, query))
   }, [homeroomRoster, homeroomSearch])
 
   function buildStudentSnapshot() {

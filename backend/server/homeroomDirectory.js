@@ -9,7 +9,8 @@ async function findHomeroomOwner(pool,email) {
 async function loadHomeroomRoster(pool,owner) {
  return (await pool.query(`WITH accounts AS (
    SELECT u.id AS student_user_id,m.id AS master_student_id,
-     COALESCE(NULLIF(TRIM(m.display_name),''),NULLIF(TRIM(u.name),''),NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),''),u.email,'Student') AS display_name,
+     COALESCE(NULLIF(TRIM(u.name),''),NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),''),NULLIF(TRIM(m.display_name),''),u.email,'Student') AS display_name,
+     CONCAT_WS(' ',u.name,u.first_name,u.last_name,m.display_name) AS search_names,
      LOWER(TRIM(u.email)) AS student_email,COALESCE(NULLIF(TRIM(u.student_id),''),m.student_id) AS student_id,
      to_jsonb(m)->>'pen' AS pen,
      COALESCE(to_jsonb(m)->>'current_grade',to_jsonb(u)->>'current_grade',to_jsonb(u)->>'grade') AS current_grade,
@@ -28,7 +29,7 @@ async function loadHomeroomRoster(pool,owner) {
  ), directory AS (
    SELECT * FROM accounts
    UNION ALL
-   SELECT NULL::integer,ms.id,ms.display_name,LOWER(TRIM(COALESCE(ms.student_email,''))),ms.student_id,
+   SELECT NULL::integer,ms.id,ms.display_name,ms.display_name AS search_names,LOWER(TRIM(COALESCE(ms.student_email,''))),ms.student_id,
      to_jsonb(ms)->>'pen',to_jsonb(ms)->>'current_grade',to_jsonb(ms)->>'current_homeform',ms.status
    FROM master_students ms
    WHERE LOWER(TRIM(COALESCE(ms.status,'active')))='active'
