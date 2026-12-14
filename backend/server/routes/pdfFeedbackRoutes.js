@@ -10,7 +10,12 @@ function validateMarkup(value){
 }
 function createPdfFeedbackRouter(pool,{uploadDir,ensureAttachments=async()=>{}}={}){
  const router=express.Router();let ready;
- const ensure=()=>ready||(ready=pool.query(`CREATE TABLE IF NOT EXISTS teacher_pdf_feedback(id SERIAL PRIMARY KEY,attachment_id INTEGER NOT NULL REFERENCES submission_attachments(id) ON DELETE RESTRICT,version INTEGER NOT NULL,marks JSONB NOT NULL,pdf_data BYTEA NOT NULL,created_by INTEGER NOT NULL REFERENCES users(id),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(attachment_id,version))`).catch(e=>{ready=null;throw e}));
+ // Legacy attachment tables may have an id column without a primary/unique key.
+ // Add the missing key without rewriting IDs or removing any submitted files.
+ const ensure=()=>ready||(ready=(async()=>{
+ await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS submission_attachments_pdf_feedback_id_unique ON submission_attachments(id)');
+ await pool.query(`CREATE TABLE IF NOT EXISTS teacher_pdf_feedback(id SERIAL PRIMARY KEY,attachment_id INTEGER NOT NULL REFERENCES submission_attachments(id) ON DELETE RESTRICT,version INTEGER NOT NULL,marks JSONB NOT NULL,pdf_data BYTEA NOT NULL,created_by INTEGER NOT NULL REFERENCES users(id),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(attachment_id,version))`);
+ })().catch(e=>{ready=null;throw e}));
  router.use(authenticateJWT,requireRole('admin','teacher','student'),(req,res,next)=>{res.set('Cache-Control','private, no-store');next()});
  const wrap=fn=>async(req,res)=>{try{await ensureAttachments();await ensure();await fn(req,res)}catch(e){if(!e.status)console.error('PDF feedback:',e.message);res.status(e.status||500).json({error:e.status?e.message:'Could not load or save PDF feedback. Please retry.'})}};
  async function access(req,id,client=pool){
