@@ -1,3 +1,4 @@
+import { assignmentMatchesAssessmentGroup, formatAllocationPercent } from '../services/assessmentGroupAssignments.js';
 import StudentGradeCalculation from "../components/gradebook/StudentGradeCalculation.jsx";
 import { useAuth } from "../AuthContext.jsx";
 import { lookupStudentMatches } from "../services/teacherQuickLookup.js";
@@ -866,9 +867,11 @@ export default function GradebookPage() {
         groupName: group.category_name || "Assessment Group",
         bucketName: group.subcategory_name || "KDU Rubric Assessments",
         courseWeight: group.course_weight_percent,
+        pathwayWeight: group.category_weight_percent,
+        tierWeight: group.weight_percent_of_parent,
         assignments: assignments.filter(
           (assignment) =>
-            String(assignment.category_id || "") === String(group.category_id || "")
+            assignmentMatchesAssessmentGroup(assignment, group)
         ),
       });
     });
@@ -1149,7 +1152,7 @@ export default function GradebookPage() {
                     <tr key={`${group.category_id}-${group.subcategory_id}`}>
                       <td>{group.category_name}</td>
                       <td>{group.subcategory_name}</td>
-                      <td>{formatPercent(group.course_weight_percent)}</td>
+                      <td>{formatAllocationPercent(group.course_weight_percent)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1699,7 +1702,7 @@ export default function GradebookPage() {
                               <td>{group.category_name || "Unlinked"}</td>
                               <td>{group.subcategory_name || "Unlinked"}</td>
                               <td>{formatPercent(group.average_score)}</td>
-                              <td>{formatPercent(group.course_weight_percent)}</td>
+                              <td>{formatAllocationPercent(group.course_weight_percent)}</td>
                               <td>{formatPercent(group.earned_course_points)}</td>
                             </tr>
                           ))}
@@ -1843,7 +1846,7 @@ export default function GradebookPage() {
                         {group.groupName}
                       </h3>
                       <div style={{ marginTop: "6px", color: "#4b5563" }}>
-                        Evidence Tier: {group.bucketName} • Course Weight: {formatPercent(group.courseWeight)}
+                        Evidence Tier: {group.bucketName} • Tier allocation: {formatAllocationPercent(group.tierWeight)} of pathway • Pathway weight: {formatAllocationPercent(group.pathwayWeight)} of course • Course contribution: {formatAllocationPercent(group.courseWeight)}
                       </div>
                     </div>
 
@@ -1922,7 +1925,7 @@ export default function GradebookPage() {
                       {group.groupName}
                     </h3>
                     <div style={{ marginTop: "6px", color: "#4b5563" }}>
-                      Bucket: {group.bucketName} • Course Weight: {formatPercent(group.courseWeight)}
+                      Evidence Tier: {group.bucketName} • Tier allocation: {formatAllocationPercent(group.tierWeight)} of pathway • Pathway weight: {formatAllocationPercent(group.pathwayWeight)} of course • Course contribution: {formatAllocationPercent(group.courseWeight)}
                     </div>
                   </div>
 
