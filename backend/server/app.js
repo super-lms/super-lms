@@ -3781,6 +3781,8 @@ app.post("/api/admin/quick-enroll-student", authenticateJWT, requireRole("admin"
 
 
 /* SCHOOL CALENDAR */
+require('./calendarReminders').registerCalendarReminders(app, {pool, authenticateJWT, requireRole, ensureSchoolCalendarTables, calendarAudienceForUser});
+
 app.get('/api/calendar/events', authenticateJWT, requireRole('admin', 'teacher', 'observer', 'parent', 'student'), async (req, res) => {
   try {
     await ensureSchoolCalendarTables();

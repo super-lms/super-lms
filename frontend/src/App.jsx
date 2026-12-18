@@ -1,3 +1,4 @@
+import TeacherCalendarReminder from './components/TeacherCalendarReminder.jsx';
 import StudentReadAloudPage from "./pages/StudentReadAloudPage.jsx";
 import SelfStudyPage from "./pages/SelfStudyPage.jsx";
 import StockGamePage from "./pages/StockGamePage.jsx";
@@ -108,7 +109,7 @@ function AdminProtectedLayout() {
 
 function App() {
   return (
-    <><StudentAnnouncementAlert /><Routes>
+    <><TeacherCalendarReminder /><StudentAnnouncementAlert /><Routes>
       <Route path="/login" element={<LoginRoute />} />
       <Route path="/quizzes/:surveyId" element={<ProtectedRoute allowedRoles={["student", "teacher", "admin"]}><SurveyStudio publicSurvey quizMode /></ProtectedRoute>} />
       <Route path="/surveys/:surveyId" element={<SurveyStudio publicSurvey />} />
