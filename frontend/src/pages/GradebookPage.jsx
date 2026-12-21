@@ -1,3 +1,4 @@
+import { studentReportHtml, studentReportRows, studentReportHeaders } from '../services/studentGradeReport.js';
 import { assignmentMatchesAssessmentGroup, formatAllocationPercent } from '../services/assessmentGroupAssignments.js';
 import StudentGradeCalculation from "../components/gradebook/StudentGradeCalculation.jsx";
 import { useAuth } from "../AuthContext.jsx";
@@ -817,6 +818,25 @@ export default function GradebookPage() {
     students.find((student) => student.student_email === selectedStudentEmail) ||
     students[0] ||
     null;
+  function printSelectedStudentReport() {
+    if (!selectedStudent) return;
+    const reportWindow = window.open('', '_blank');
+    if (!reportWindow) { window.alert('Please allow pop-ups to open the student report.'); return; }
+    reportWindow.opener = null;
+    reportWindow.document.write(studentReportHtml(selectedStudent, spreadsheetAssignments, gradebook?.course?.title || courses.find(c => String(c.id) === String(selectedCourseId))?.class_name || 'Selected course'));
+    reportWindow.document.close();
+  }
+  function exportSelectedStudentReport() {
+    if (!selectedStudent) return;
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+      ['Student', selectedStudent.student_name], ['Email', selectedStudent.student_email],
+      ['Course', gradebook?.course?.title || 'Selected course'],
+      ['Current grade (%)', selectedStudent.current_percent ?? ''], [],
+      studentReportHeaders, ...studentReportRows(selectedStudent, spreadsheetAssignments)
+    ]), 'Student Report');
+    XLSX.writeFile(workbook, `${String(selectedStudent.student_name || 'student').replace(/[^a-z0-9]+/gi,'-')}-grade-report.xlsx`);
+  }
   const selectedStudentCompetencyCount = selectedStudent?.group_breakdown?.length || 0;
   const assignmentCount = assignments.length;
   const assessmentGroups = gradebook?.assessment_groups || [];
@@ -1065,6 +1085,11 @@ export default function GradebookPage() {
               <option value="">Choose a student…</option>
               {students.map(student => <option key={student.student_email} value={student.student_email}>{student.student_name}{student.section_title ? ` — ${student.section_title}` : ""}</option>)}
             </select>
+            <div style={{display:'flex', gap:8, flexWrap:'wrap', marginTop:10}}>
+              <button type="button" disabled={!selectedStudent} onClick={printSelectedStudentReport} style={spreadsheetToolbarButtonStyle}>Print selected student with feedback</button>
+              <button type="button" disabled={!selectedStudent} onClick={exportSelectedStudentReport} style={spreadsheetToolbarButtonStyle}>Export selected student Excel</button>
+            </div>
+
           </div>
           {status ? <p className="form-message">{status}</p> : null}
 
