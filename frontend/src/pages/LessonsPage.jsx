@@ -139,6 +139,7 @@ function LessonsPage() {
 
   useEffect(() => {
     if (requestedSection !== "create" && window.location.hash !== "#create-lesson") {
+      window.scrollTo(0, 0)
       return
     }
 
