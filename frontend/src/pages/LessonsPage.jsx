@@ -55,6 +55,14 @@ function LessonsPage() {
   const selectedCourseTitle = availableLessonCourses.find(
     (course) => String(course.id) === String(requestedCourseId)
   )?.title
+  const attachmentCourse = availableLessonCourses.find(
+    (course) => String(course.id) === String(requestedCourseId || courseId)
+  )
+  const lessonFileAudience = !(requestedCourseId || courseId)
+    ? "Choose a class before attaching files."
+    : requestedView === "master"
+      ? "New lesson attachments: shared with all linked sections."
+      : `New lesson attachments: ${attachmentCourse?.title || attachmentCourse?.class_name || "selected class"} only.`
   const canEditLessonResources = requestedView === "master" || ["admin", "administrator", "teacher"].includes(
     String(user?.role || "").toLowerCase()
   )
@@ -971,6 +979,7 @@ function LessonsPage() {
                             <div style={{ fontSize: "16px", fontWeight: 800, marginBottom: "8px" }}>
                               Add Resources to This Lesson Module
                             </div>
+                            <p style={{ fontWeight: 700 }}>{lessonFileAudience}</p>
                             <button type="button" style={{ ...primaryButtonStyle, marginBottom: 10 }} onClick={() => setRepositoryPickerTarget(lesson.id)}>
                               Add File
                             </button>
@@ -1109,6 +1118,7 @@ function LessonsPage() {
             <label style={labelStyle}>
               Lesson Module Resources
             </label>
+            <p style={{ fontWeight: 700 }}>{lessonFileAudience}</p>
 
             <input
               id="lesson-file"
@@ -1175,6 +1185,7 @@ function LessonsPage() {
         courseId={courseId}
         open={repositoryPickerTarget !== null}
         title="Add a File to This Lesson"
+        attachmentAudience={lessonFileAudience}
         onClose={() => setRepositoryPickerTarget(null)}
         onSelect={async (resource) => {
           if (repositoryPickerTarget === "new") {

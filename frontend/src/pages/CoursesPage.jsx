@@ -2999,11 +2999,11 @@ export default function CoursesPage() {
                           {courseGroup.masterTitle}
                         </div>
                         <div style={{ marginTop: "6px", color: "#334155", lineHeight: 1.45 }}>
-                          Create lessons, pathways, resources, and assignments once here. They are shared automatically with every section below.
+                          Lessons and grading pathways provide shared course structure. Assignments and lesson file attachments can have a class-specific audience. Check the audience before adding content.
                         </div>
                       </div>
                       <label style={{ display: "grid", gap: "6px", maxWidth: "420px", fontWeight: 900 }}>
-                        Student section for attendance, rosters, grading, and reports
+                        Master Class or student section
                         <select
                           value={isMasterWorkspace ? `master:${contentCourseId}` : String(course.id)}
                           onChange={(event) => {
@@ -3027,7 +3027,7 @@ export default function CoursesPage() {
                         </select>
                       </label>
                       <div style={{ marginTop: "8px", color: "#334155", lineHeight: 1.45 }}>
-                        The selected lettered section does not create a separate copy of the course content. It only chooses which students and records you are working with.
+                        The selected section chooses the students and records you work with. Lesson file attachments can stay in that section; the shared Modules workspace and Class Resources repository apply across linked sections.
                       </div>
                       <div style={{ marginTop: "14px", display: "grid", gap: "8px" }}>
                         <div style={{ fontWeight: 900 }}>Student access by section</div>
