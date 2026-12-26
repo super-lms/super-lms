@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import authFetch from "../services/authFetch";
 import { FormattedText } from "../components/RichText";
+import { attendanceReturnTarget, hasUnsavedAttendance } from "../services/attendanceNavigation";
 
 function toArray(value) {
   return Array.isArray(value) ? value : [];
@@ -173,6 +174,7 @@ function DetailCard({ title, children }) {
 
 export default function AttendancePage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { courseId } = useParams();
 
   const routeCourseId = String(courseId || "").trim();
@@ -183,6 +185,7 @@ export default function AttendancePage() {
   const [selectedClassId, setSelectedClassId] = useState(routeCourseId || "");
   const [selectedDate, setSelectedDate] = useState(todayIsoDate());
   const [attendanceRows, setAttendanceRows] = useState([]);
+  const [savedAttendanceRows, setSavedAttendanceRows] = useState([]);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
 
@@ -263,15 +266,15 @@ export default function AttendancePage() {
   const students = useMemo(() => toArray(data?.students), [data]);
 
   useEffect(() => {
-    setAttendanceRows(
-      students.map((student, index) => ({
-        key: student.student_email || student.student_name || index,
-        student_name: student.student_name || "—",
-        student_email: student.student_email || "—",
-        attendance_status: student.attendance_status || "",
-        attendance_note: student.attendance_note || "",
-      }))
-    );
+    const rows = students.map((student, index) => ({
+      key: student.student_email || student.student_name || index,
+      student_name: student.student_name || "—",
+      student_email: student.student_email || "—",
+      attendance_status: student.attendance_status || "",
+      attendance_note: student.attendance_note || "",
+    }));
+    setAttendanceRows(rows);
+    setSavedAttendanceRows(rows);
     setSaveMessage("");
   }, [students]);
 
@@ -345,6 +348,7 @@ export default function AttendancePage() {
         throw new Error(result.error || "Attendance could not be saved.");
       }
 
+      setSavedAttendanceRows(attendanceRows);
       setSaveMessage(`Attendance saved for ${result.saved_count} students.`);
     } catch (error) {
       setSaveMessage(error.message || "Attendance could not be saved.");
@@ -353,9 +357,16 @@ export default function AttendancePage() {
     }
   }
 
-  const backTarget = routeCourseId
-    ? `/admin/courses/${encodeURIComponent(routeCourseId)}`
-    : "/dashboard";
+  const backTarget = attendanceReturnTarget(routeCourseId, location.pathname);
+
+  function returnToWorkspace() {
+    if (saving) return;
+    if (hasUnsavedAttendance(attendanceRows, savedAttendanceRows)
+      && !window.confirm("You have unsaved attendance changes. Leave without saving? Choose Cancel to stay and save them.")) {
+      return;
+    }
+    navigate(backTarget);
+  }
 
   return (
     <>
@@ -373,11 +384,11 @@ export default function AttendancePage() {
             title="Attendance Lookup"
             subtitle={
               routeCourseId
-                ? "This attendance view is connected to the selected Administrator Course Workspace."
+                ? "This attendance view is connected to the selected class workspace."
                 : "Use class and date to review attendance records without leaving the teacher workflow."
             }
             action={
-              <ActionButton quiet onClick={() => navigate(backTarget)}>
+              <ActionButton quiet disabled={saving} onClick={returnToWorkspace}>
                 {routeCourseId ? "Back to Course Workspace" : "Back to Dashboard"}
               </ActionButton>
             }
