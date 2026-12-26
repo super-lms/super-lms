@@ -1,6 +1,7 @@
 import { rosterPrintEndpoint } from "../services/rosterPrintChoices.js"
 import SectionAccessButton from "../components/SectionAccessButton.jsx"
 import { updateWorkspaceUrl } from "../services/workspaceLocation.js"
+import { lessonWorkspacePath } from "../services/lessonNavigation.js"
 import CourseDescriptionPreview from "../components/CourseDescriptionPreview.jsx"
 import ClassResourceWindow from "../components/ClassResourceWindow.jsx"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -3453,7 +3454,7 @@ export default function CoursesPage() {
                       type="button"
                       onClick={() => {
                         window.localStorage.setItem("super-lms-last-course-id", String(course.id))
-                        navigate(`/lessons?courseId=${contentCourseId}&section=create${isMasterWorkspace ? "&view=master" : ""}#create-lesson`)
+                        navigate(lessonWorkspacePath("/courses", `?courseId=${isMasterWorkspace ? contentCourseId : course.id}${isMasterWorkspace ? "&view=master" : ""}`))
                       }}
                       style={buttonStyle}
                     >
@@ -3524,7 +3525,7 @@ export default function CoursesPage() {
                       type="button"
                       onClick={() => {
                         window.localStorage.setItem("super-lms-last-course-id", String(course.id))
-                        navigate(`/lessons?courseId=${contentCourseId}&section=create${isMasterWorkspace ? "&view=master" : ""}#create-lesson`)
+                        navigate(lessonWorkspacePath("/courses", `?courseId=${isMasterWorkspace ? contentCourseId : course.id}${isMasterWorkspace ? "&view=master" : ""}`, { create: true }))
                       }}
                       style={buttonStyle}
                     >

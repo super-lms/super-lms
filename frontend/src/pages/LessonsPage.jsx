@@ -7,6 +7,7 @@ import { sanitizeRichText } from "../services/richText"
 import { useAuth } from "../AuthContext.jsx"
 import { FormattedText, RichTextEditor } from "../components/RichText.jsx"
 import RepositoryFilePicker from "../components/RepositoryFilePicker.jsx"
+import { lessonsForWorkspace } from "../services/lessonNavigation.js"
 
 function LessonsPage() {
   const { user } = useAuth()
@@ -393,9 +394,7 @@ function LessonsPage() {
   }
 
   const scopedLessons = lessons.map(lesson => ({...lesson, files: (lesson.files || []).filter(file => !file.cohort_id || (requestedView !== "master" && String(file.cohort_id) === String(requestedCourseId || courseId)))}))
-  const visibleLessons = requestedCourseId
-    ? scopedLessons.filter((lesson) => String(lesson.course_id) === String(requestedCourseId))
-    : scopedLessons
+  const visibleLessons = lessonsForWorkspace(scopedLessons, courses, requestedCourseId)
 
   const groupedLessons = visibleLessons.reduce((groups, lesson) => {
     const groupName =

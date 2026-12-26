@@ -24,6 +24,7 @@ import {
 } from "lucide-react"
 
 import { gradebookPath } from "../services/gradebookNavigation.js"
+import { lessonWorkspacePath } from "../services/lessonNavigation.js"
 
 export default function Layout() {
   const navigate = useNavigate()
@@ -131,6 +132,10 @@ export default function Layout() {
     if (courseId && courseId !== "all") query.set("classId", courseId)
     if (params.get("view") === "master") query.set("view", "master")
     return `/assignments?${query}`
+  }
+
+  function getLessonsPath() {
+    return lessonWorkspacePath(window.location.pathname, window.location.search)
   }
 
   const attendancePath = useMemo(() => {
@@ -279,7 +284,11 @@ export default function Layout() {
             <NavItem to="/courses" style={getNavLinkStyle("/courses")} icon={BookOpen}>
               Courses
             </NavItem>
-            <NavItem to={`/lessons${courseContextQuery}`} style={getNavLinkStyle("/lessons")} icon={FileText}>
+            <NavItem to={lessonWorkspacePath(workspaceLocation.pathname, workspaceLocation.search)} onClick={(event) => {
+              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+              event.preventDefault()
+              navigate(getLessonsPath())
+            }} style={getNavLinkStyle("/lessons")} icon={FileText}>
               Lessons
             </NavItem>
             <NavItem to={getAssignmentsPath()} onClick={(event) => {
