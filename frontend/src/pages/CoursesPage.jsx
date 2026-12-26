@@ -622,9 +622,9 @@ export default function CoursesPage() {
   function getTeacherCoachRecommendation() {
     if (!Array.isArray(courses) || courses.length === 0) {
       return {
-        title: "Create your first course",
-        reason: "No courses are loaded yet. Start by creating the class you want to teach.",
-        action: "Use the Create Course box and enter a clear course title.",
+        title: "Choose a course",
+        reason: "No course data is available in this workspace yet.",
+        action: "Check your existing courses and account access before creating another course.",
         target: null,
         courseId: null,
       }
@@ -689,10 +689,10 @@ export default function CoursesPage() {
 
     if (studentCount === 0) {
       return {
-        title: "Import students",
-        reason: `${courseName} has assignments, but no students are enrolled yet.`,
-        action: "Import students so marks, student views, and parent views can be connected.",
-        target: "import",
+        title: "Check the class roster",
+        reason: `The Coach cannot confirm the ${courseName} roster from this summary.`,
+        action: "Open the class roster before changing enrollment. Do not import students who are already listed there.",
+        target: "roster",
         courseId: selectedCourse.id,
       }
     }
@@ -4877,6 +4877,10 @@ export default function CoursesPage() {
           if (recommendation?.target === "templates") {
             loadTemplateLibrary(targetCourseId)
             scrollToTargetCourse()
+          }
+
+          if (recommendation?.target === "roster") {
+            navigate(`/class-roster?courseId=${encodeURIComponent(targetCourseId)}`)
           }
 
           if (recommendation?.target === "import") {

@@ -164,7 +164,10 @@ export default function TeacherStudentViewPage() {
 
         {loading && <section style={cardStyle}>Loading student preview…</section>}
         {error && <section style={{ ...cardStyle, borderColor: "#ef4444", color: "#991b1b" }}>{error}</section>}
-        {!loading && !error && courseStudents.length === 0 && <section style={cardStyle}>No students are enrolled in this course yet.</section>}
+        {!loading && !error && courseStudents.length === 0 && <section style={cardStyle}>
+          <p>Student preview is unavailable for this course in this account. Check the class roster before making any enrollment changes.</p>
+          <button type="button" onClick={() => navigate(courseId || requestedCourseId ? `/class-roster?courseId=${encodeURIComponent(courseId || requestedCourseId)}` : "/class-roster")}>View class roster</button>
+        </section>}
 
         {!loading && !error && dashboard && (
           <>
