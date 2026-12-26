@@ -1786,7 +1786,7 @@ export default function AssignmentsPage() {
                 sectionId={isMasterWorkspace ? "all" : String(requestedRosterClassId || selectedClassId)}
                 assignments={teacherAssignments}
               />}
-              {selectedClassId ? (
+              {selectedClassId && teacherSection !== "create" ? (
                 <div
                   style={{
                     border: "1px solid #d7dce5",
@@ -2011,7 +2011,7 @@ export default function AssignmentsPage() {
                           </InputBlock>
 
                           <InputBlock label="Assignment Title">
-                            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Enter assignment title" />
+                            <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Enter assignment title" />
                           </InputBlock>
 
                           <InputBlock label="Description">
@@ -2047,7 +2047,7 @@ export default function AssignmentsPage() {
 
                           <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
                             <ActionButton type="submit" disabled={!classHasCategories || assignmentCreating}>
-                              {assignmentCreating ? "Saving..." : "Save & Continue Setup"}
+                              {assignmentCreating ? "Saving..." : isPublished ? "Save & Continue Setup" : "Save Draft & Continue Setup"}
                             </ActionButton>
                             <ActionButton quiet onClick={resetTeacherFormState}>
                               Reset Form
