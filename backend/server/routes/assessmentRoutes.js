@@ -2,6 +2,7 @@ const express = require("express");
 const pool = require("../db");
 const { authenticateJWT, requireRole } = require("../../middleware/auth");
 
+const submissionClosure = require('../submissionClosure').createSubmissionClosure(pool);
 const router = express.Router();
 const OBJECTIVE_TYPES = new Set(["multiple_choice", "true_false"]);
 const QUESTION_TYPES = new Set([
@@ -1692,9 +1693,14 @@ router.post(
   authenticateJWT,
   requireRole("student"),
   async (req, res) => {
+    let submissionClient;
     try {
       const attemptId = parseId(req.params.attemptId);
-      const attemptResult = await pool.query(
+      submissionClient=await pool.connect();
+      await submissionClient.query('BEGIN');
+      const linked=(await submissionClient.query(`SELECT a.gradebook_assignment_id FROM assessment_attempts at JOIN assessments a ON a.id=at.assessment_id WHERE at.id=$1 AND at.student_user_id=$2 AND at.status='in_progress'`,[attemptId,req.user.id])).rows[0];
+      if(linked?.gradebook_assignment_id)await submissionClosure.check(linked.gradebook_assignment_id,req.user.id,submissionClient);
+      const attemptResult = await submissionClient.query(
         `
         UPDATE assessment_attempts
         SET answers_json = CASE
@@ -1718,6 +1724,7 @@ router.post(
           req.user.id,
         ]
       );
+      await submissionClient.query('COMMIT');
       if (attemptResult.rows.length === 0) {
         return res.status(409).json({ error: "Attempt cannot be submitted" });
       }
@@ -1759,9 +1766,11 @@ router.post(
       if (status === "graded") await syncAttemptToGradebook(attemptId);
       return res.json(updated.rows[0]);
     } catch (error) {
+      if(submissionClient)await submissionClient.query('ROLLBACK').catch(()=>{});
+      if(error.status)return res.status(error.status).json({error:error.message,code:error.code});
       console.error("POST assessment submit failed:", error);
       return res.status(500).json({ error: "Failed to submit assessment" });
-    }
+    } finally { submissionClient?.release(); }
   }
 );
 

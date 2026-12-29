@@ -180,6 +180,7 @@ function createReadAloudRouter(pool, deadlines, {
         req.deadlineAcceptance = await deadlines.check(a.id, req.user.id);
         client = await pool.connect();
         await client.query('BEGIN');
+        await deadlines.checkClosure?.(a.id,req.user.id,client);
         await client.query('SELECT id FROM assignments WHERE id=$1 FOR UPDATE', [a.id]);
         const settings = (await client.query('SELECT * FROM read_aloud_settings WHERE assignment_id=$1', [a.id])).rows[0];
         if (!settings) throw fail('Read aloud is not enabled for this assignment.');

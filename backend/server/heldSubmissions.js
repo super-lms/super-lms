@@ -77,6 +77,7 @@ function createHeldSubmissions(pool, deadlines, ensureAttachments, attempts) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      await deadlines.checkClosure?.(assignmentId,studentId,client);
       await client.query('SELECT pg_advisory_xact_lock($1::INTEGER,0)', [assignmentId]);
       await lock(client, assignmentId, studentId);
       if(attempts)await attempts.begin(client,assignmentId,studentId);

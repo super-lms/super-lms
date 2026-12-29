@@ -39,7 +39,8 @@ const { shouldShowCourseForTeacher } = require("./teacherCourseVisibility");
 const { Document, Packer, Paragraph, Table, TableCell, TableRow, WidthType, TextRun } = require("docx");
 
 const lateMarkPilot = require('./lateMarkPilot').createLateMarkPilot(pool);
-const submissionDeadlines = require('./submissionDeadline').createSubmissionDeadline(pool, lateMarkPilot);
+const submissionClosure = require('./submissionClosure').createSubmissionClosure(pool);
+const submissionDeadlines = require('./submissionDeadline').createSubmissionDeadline(pool, lateMarkPilot, submissionClosure);
 const app = express();
 const port = 3000;
 let databaseServiceStatus = {
@@ -92,6 +93,7 @@ const {parseLimit:parseAssignmentAttemptLimit} = require('./assignmentAttempts')
 const heldSubmissions = require('./heldSubmissions').createHeldSubmissions(pool, submissionDeadlines, ensureSubmissionAttachmentsTable, assignmentAttempts);
 app.use('/api/assignments',require('./routes/assignmentAttemptRoutes').createAssignmentAttemptRouter(pool,assignmentAttempts));
 app.use('/api',require('./routes/lateMarkPilotRoutes').createLateMarkPilotRouter(pool,lateMarkPilot));
+app.use('/api/classes',require('./submissionClosure').createSubmissionClosureRouter(pool,submissionClosure));
 app.use('/api/assignments',require('./routes/lateSubmissionRoutes').createLateSubmissionRouter(pool,submissionDeadlines,heldSubmissions,lateMarkPilot));
 app.use('/api/assignments',require('./routes/readAloudRoutes').createReadAloudRouter(pool,submissionDeadlines,{studentHasLiveCourseAccess,assignmentIsAvailableToStudents}));
 app.use('/api/stock-game',require('./routes/stockGameRoutes').createStockGameRouter(pool));
@@ -7002,6 +7004,7 @@ app.post("/api/assignments/:assignmentId/student-submit", authenticateJWT, requi
         studentEmail, studentName, content, state:req.deadlineAcceptance}));
     }
     submissionClient=await pool.connect();await submissionClient.query('BEGIN');
+    if(req.user.role==='student')await submissionDeadlines.checkClosure?.(assignmentId,studentUserId,submissionClient);
     const unchanged=await assignmentAttempts.unchanged(submissionClient,assignmentId,studentUserId,content);
     if(!unchanged)await assignmentAttempts.begin(submissionClient,assignmentId,studentUserId);
     const existingResult = await submissionClient.query(`SELECT id FROM submissions WHERE assignment_id=$1 AND (student_id=$2 OR LOWER(student_email)=$3) ORDER BY id LIMIT 1 FOR UPDATE`,[assignmentId,studentUserId,studentEmail]);
@@ -7279,6 +7282,7 @@ app.post(
         return res.json(result);
       }
       submissionClient=await pool.connect();await submissionClient.query('BEGIN');
+    if(req.user.role==='student')await submissionDeadlines.checkClosure?.(assignmentId,studentUserId,submissionClient);
       await assignmentAttempts.begin(submissionClient,assignmentId,studentUserId);
       const submissionResult = await submissionClient.query(
         `

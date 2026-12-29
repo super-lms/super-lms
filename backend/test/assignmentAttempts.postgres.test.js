@@ -20,11 +20,13 @@ test('real student upload/save/delete routes share attempts and preserve history
  INSERT INTO users VALUES(1,'Teacher','teacher@test','teacher'),(2,'Student','student@test','student'),(3,'Outsider','other@test','teacher');
  INSERT INTO courses VALUES(11,1,NULL);INSERT INTO class_enrollments VALUES(11,2);
  INSERT INTO assignments VALUES(10,1,NULL,11,'Upload work','',NULL,NULL,1,TRUE,TRUE),(20,1,NULL,11,'Existing work','',NULL,NULL,1,TRUE,TRUE);`);
+ await pool.query('ALTER TABLE courses ADD COLUMN title TEXT; ALTER TABLE courses ADD COLUMN school_id INTEGER');
+ const closure=require('../server/submissionClosure').createSubmissionClosure(pool);
  const attempts=createAssignmentAttempts(pool);await attempts.ensure();await pool.query('UPDATE assignments SET max_attempts=1 WHERE id=10');
  const app=express();app.use(express.json());app.use('/api/assignments',createAssignmentAttemptRouter(pool,attempts));
  const context={app,pool,authenticateJWT,requireRole,assignmentAttempts:attempts,fs,path,uploadDir:dir,console,
  ensureSubmissionAttachmentsTable:async()=>{},studentHasLiveCourseAccess:async()=>true,assignmentIsAvailableToStudents:()=>true,
- handleStudentAttachmentUpload:multer({dest:dir}).single('attachment'),submissionDeadlines:{holdMiddleware:(req,res,next)=>next(),check:async()=>({late:false}),record:async()=>{}},heldSubmissions:{pending:async()=>[]}};
+ handleStudentAttachmentUpload:multer({dest:dir}).single('attachment'),submissionDeadlines:{holdMiddleware:(req,res,next)=>next(),check:async()=>({late:false}),checkClosure:closure.check,record:async()=>{}},heldSubmissions:{pending:async()=>[]}};
  await pool.query(`CREATE SEQUENCE assignment_test_ids START 100;ALTER TABLE assignments ALTER COLUMN id SET DEFAULT nextval('assignment_test_ids');
  ALTER TABLE assignments ADD COLUMN points_possible NUMERIC DEFAULT 100, ADD COLUMN scoring_method TEXT DEFAULT 'rubric',ADD COLUMN single_score_know_percent NUMERIC DEFAULT 25,ADD COLUMN single_score_do_percent NUMERIC DEFAULT 50,ADD COLUMN single_score_understand_percent NUMERIC DEFAULT 25,ADD COLUMN sort_order INTEGER,ADD COLUMN updated_at TIMESTAMPTZ;
  CREATE TABLE course_categories(id INTEGER PRIMARY KEY,weight_percent NUMERIC);CREATE TABLE category_subcategories(id INTEGER PRIMARY KEY,course_category_id INTEGER,weight_percent_of_parent NUMERIC);
@@ -70,7 +72,7 @@ test('real student upload/save/delete routes share attempts and preserve history
  const draft=await pool.connect();try{await draft.query('BEGIN');await attempts.begin(draft,40,2);await draft.query("INSERT INTO submissions(assignment_id,student_id,student_email,content) VALUES(40,2,'student@test','Draft')");await draft.query('COMMIT');}finally{draft.release();}
  await pool.query('UPDATE submissions SET score=80 WHERE assignment_id=40');assert.equal((await attempts.publicState(40,2)).can_edit,false);
  // Late work shares one reserved attempt; approval, promotion and archival are atomic.
- const deadlines=require('../server/submissionDeadline').createSubmissionDeadline(pool);
+ const deadlines=require('../server/submissionDeadline').createSubmissionDeadline(pool,null,closure);
  const held=require('../server/heldSubmissions').createHeldSubmissions(pool,deadlines,async()=>{},attempts);await held.ensure();
  await pool.query("INSERT INTO assignments(id,teacher_id,class_id,title,due_date,submission_required,max_attempts) VALUES(30,1,11,'Late work','2000-01-01',TRUE,1)");
  await held.hold({assignmentId:30,studentId:2,studentEmail:'student@test',studentName:'Student',state:{due:'2000-01-01',late:true,pending:true},file:{originalname:'late.txt',filename:'late-file',mimetype:'text/plain',size:4,data:Buffer.from('late')}});
@@ -81,5 +83,14 @@ test('real student upload/save/delete routes share attempts and preserve history
  const late=(await pool.query('SELECT snapshot FROM assignment_submission_attempts WHERE assignment_id=30')).rows[0].snapshot;
  assert.equal(late.submission.content,'Late answer');assert.equal(late.attachments.length,1);
 
+ // Closing must reject real text/file handlers without changing work or attempts.
+ const before=JSON.stringify((await pool.query('SELECT * FROM submissions ORDER BY id')).rows);
+ await closure.save(11,{id:1,role:'teacher'},{closed:true,closes_at:null});
+ assert.equal((await submit('Blocked edit',50)).status,403);
+ assert.equal((await upload('blocked.txt')).status,403);
+ await assert.rejects(held.hold({assignmentId:30,studentId:2,studentEmail:'student@test',studentName:'Student',state:{due:'2000-01-01',late:true,pending:true},content:'Blocked late work'}),{code:'CLASS_SUBMISSIONS_CLOSED'});
+ assert.equal(JSON.stringify((await pool.query('SELECT * FROM submissions ORDER BY id')).rows),before);
+ await closure.save(11,{id:1,role:'teacher'},{closed:false,closes_at:null});
+ assert.equal((await submit('Same answer',50)).status,200);
  }finally{if(server)await new Promise(resolve=>server.close(resolve));await pool?.end();if(started)pg('pg_ctl',['-D',dir+'/data','-m','immediate','-w','stop']);fs.rmSync(dir,{recursive:true,force:true});}
 });

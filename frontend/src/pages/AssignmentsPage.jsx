@@ -1,3 +1,4 @@
+import ClassSubmissionClosure from '../components/ClassSubmissionClosure.jsx';
 import AccountingLateMarkPilot from "../components/AccountingLateMarkPilot.jsx";
 import {AssignmentAttemptLimit} from "../components/AssignmentAttemptSettings.jsx";
 import StudentWorkQueue from "../components/StudentWorkQueue.jsx";
@@ -1779,6 +1780,7 @@ export default function AssignmentsPage() {
                 </div>
               ) : null}
 
+              <ClassSubmissionClosure key={`closure:${selectedClassId}`} classId={selectedClassId} />
               <AccountingLateMarkPilot key={selectedClassId} classId={selectedClassId}/>
               {selectedClassId && teacherSection === "student-work" && <StudentWorkQueue
                 key={`${selectedClassId}:${isMasterWorkspace}`}
