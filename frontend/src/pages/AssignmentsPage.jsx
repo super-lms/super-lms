@@ -1780,7 +1780,7 @@ export default function AssignmentsPage() {
                 </div>
               ) : null}
 
-              <ClassSubmissionClosure key={`closure:${selectedClassId}`} classId={selectedClassId} />
+              <ClassSubmissionClosure key={`closure:${selectedClassId}:${isMasterWorkspace}`} classId={selectedClassId} isMasterWorkspace={isMasterWorkspace} />
               <AccountingLateMarkPilot key={selectedClassId} classId={selectedClassId}/>
               {selectedClassId && teacherSection === "student-work" && <StudentWorkQueue
                 key={`${selectedClassId}:${isMasterWorkspace}`}
